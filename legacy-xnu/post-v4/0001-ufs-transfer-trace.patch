@@ -1,0 +1,37 @@
+--- a/iokit/bsddev/marble_ufs_block.inc	2026-12-13 02:24:12.838889100 +0800
++++ b/iokit/bsddev/marble_ufs_block.inc	2026-12-13 02:24:12.928890400 +0800
+@@ -46,6 +46,26 @@
+         (unsigned long long)first_lba, (unsigned long long)part_blocks, error);
+ }
+ 
++/* marble_ufs_trace=1: print the first 24 transfers with their first bytes,
++ * to compare against the root image offline. Off by default. */
++static uint32_t marble_ufs_trace_count;
++static void trace_strategy_data(buf_t bp, int error, uint64_t offset, caddr_t address)
++{
++    unsigned int enabled = 0;
++    if (!PE_parse_boot_argn("marble_ufs_trace", &enabled, sizeof(enabled)) || enabled != 1) return;
++    uint32_t slot = __atomic_fetch_add(&marble_ufs_trace_count, 1, __ATOMIC_RELAXED);
++    if (slot >= 24) return;
++    const uint8_t *d = (const uint8_t *)address;
++    const uint32_t count = buf_count(bp);
++    uint8_t b[16] = {0};
++    for (uint32_t i = 0; i < 16 && i < count && d; i++) b[i] = d[i];
++    printf("MARBLE UFSTRACE[%u] m=%u rd=%u blk=%lld off=%llx n=%u err=%d "
++        "%02x%02x%02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x%02x%02x\n",
++        slot + 1, minor(buf_device(bp)), (buf_flags(bp)&B_READ)!=0,
++        (long long)buf_blkno(bp), (unsigned long long)offset, count, error,
++        b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11],b[12],b[13],b[14],b[15]);
++}
++
+ static bool io_range(int64_t block,uint32_t count,uint64_t bytes,uint64_t &offset) {
+     if (block<0 || (uint64_t)block>UINT64_MAX/512) return false;
+     offset=(uint64_t)block*512;
+@@ -138,6 +158,7 @@
+         buf_setresid(bp,count-done);
+     }
+     lck_mtx_unlock(&io_lock);
++    trace_strategy_data(bp,error,offset,address);
+     buf_unmap(bp);
+     trace_strategy_error(bp,error,offset);
+     if (error) buf_seterror(bp,error);

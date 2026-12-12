@@ -99,6 +99,13 @@ jobs:
               assert hashlib.sha256(d).hexdigest() == e['sha256'], e['path']
           print('overlay files verified:', len(m['untracked_source_files']))
           EOF
+          # Post-v4 fixes and default-off diagnostics, applied in name order.
+          for P in legacy-xnu/post-v4/*.patch; do
+            [ -f "$P" ] || continue
+            git -C "$W/dxb/xnu" apply --check "$GITHUB_WORKSPACE/$P"
+            git -C "$W/dxb/xnu" apply "$GITHUB_WORKSPACE/$P"
+            echo "applied $P"
+          done
           # The v4 snapshot lists marble_hfs in FILESYS_BASE and the files lists,
           # but has no options line, so HFS was never compiled and root mount
           # failed with ENODEV on device (2026-12-13). Define it here.
@@ -196,6 +203,7 @@ jobs:
               'review_patch_sha256': sha('legacy-xnu/patches/xnu-changes.review.patch'),
               'iig_manifest_sha256': sha('legacy-xnu/iig/manifest.json'),
               'marble_hfs_option_added': bool(os.environ.get('HFS_OPTION_ADDED')),
+              'post_v4_patches_sha256': {p.name: sha(p) for p in sorted(pathlib.Path('legacy-xnu/post-v4').glob('*.patch'))},
               'touch_patch_sha256': sha('touch/marble-touch-xnu.patch') if os.environ.get('TOUCH_INTEGRATED') else None,
               'target_configs': f"{os.environ['KERNEL_CONFIG']} {os.environ['ARCH_CONFIG']} {os.environ['MACHINE_CONFIG']}",
               'xcode': os.environ['XCODE_VERSION'], 'kernels_sha256': kernels,
