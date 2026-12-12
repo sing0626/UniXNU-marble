@@ -9,6 +9,7 @@ The top-level MIT license covers original Marble-authored tooling, documentation
 | Imported libpthread | Apple OSS libpthread `libpthread-519.120.4`, commit `c0e60fb5ecfc54cf379c261d3f9572cc22ded891`; retain upstream file/repository notices |
 | BearSSL subset | `legacy-xnu/notices/BearSSL-LICENSE.txt`; imported revision not recorded |
 | Source files marked BSD-2-Clause-Patent | Retain their file notices; license text and upstream attribution in `LICENSES/BSD-2-Clause-Patent.txt` |
+| `touch/marble_rpmh_vreg.{c,h}` | BSD-2-Clause-Patent; ported from FoXLinne/UniXNU_marble `package/MarbleTouch.cpp` at `8385ca0b45245effe3ae8ceac7182dc5e3898daf` (UniXNU contributors); notice retained in each file |
 | Generated IIG C++/headers | Preserved Apple notices, exact source-input/generated hashes and public upstream CI origin in `legacy-xnu/iig/manifest.json` |
 | Original install/build/verification tools and docs | MIT unless an individual file specifies otherwise |
 

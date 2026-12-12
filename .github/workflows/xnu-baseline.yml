@@ -99,6 +99,17 @@ jobs:
               assert hashlib.sha256(d).hexdigest() == e['sha256'], e['path']
           print('overlay files verified:', len(m['untracked_source_files']))
           EOF
+          # Optional touch integration (inactive unless boot-arg marbletouch=1).
+          if [ -f touch/marble-touch-xnu.patch ]; then
+            T="$W/dxb/xnu/iokit/Kernel/arm/touch"; mkdir -p "$T"
+            for f in MarbleTouch.cpp marble_gpio_spi marble_gpio_spi_tlmm marble_gpio_version \
+                     goodix9916r_spi_read goodix9916r_report_decoder marble_goodix_touch marble_rpmh_vreg; do
+              case "$f" in *.cpp) cp "touch/$f" "$T/" ;; *) cp "touch/$f.c" "touch/$f.h" "$T/" ;; esac
+            done
+            git -C "$W/dxb/xnu" apply --check "$GITHUB_WORKSPACE/touch/marble-touch-xnu.patch"
+            git -C "$W/dxb/xnu" apply "$GITHUB_WORKSPACE/touch/marble-touch-xnu.patch"
+            echo "TOUCH_INTEGRATED=1" >> "$GITHUB_ENV"
+          fi
 
       - name: Regenerate AMFI CDHash include on the runner (never uploaded)
         run: |
@@ -173,11 +184,12 @@ jobs:
               'supplemental_inputs': {'libpthread': os.environ['LIBPTHREAD_PIN'], 'files': ['private/pthread/qos_private.h', 'private/sys/qos_private.h']},
               'review_patch_sha256': sha('legacy-xnu/patches/xnu-changes.review.patch'),
               'iig_manifest_sha256': sha('legacy-xnu/iig/manifest.json'),
+              'touch_patch_sha256': sha('touch/marble-touch-xnu.patch') if os.environ.get('TOUCH_INTEGRATED') else None,
               'target_configs': f"{os.environ['KERNEL_CONFIG']} {os.environ['ARCH_CONFIG']} {os.environ['MACHINE_CONFIG']}",
               'xcode': os.environ['XCODE_VERSION'], 'kernels_sha256': kernels,
               'compiled': bool(kernels), 'hardware_tested': False,
               'equals_private_stage2_kernel': False,
-              'note': 'Legacy v4 snapshot compile. Not the 2026-10-26 Hello kernel; not device-tested.',
+              'note': 'Legacy v4 snapshot compile' + (' plus default-off GPIO touch (marbletouch=1)' if os.environ.get('TOUCH_INTEGRATED') else '') + '. Not the 2026-10-26 Hello kernel; not device-tested.',
           }
           (out / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
           print(json.dumps(manifest, indent=2))

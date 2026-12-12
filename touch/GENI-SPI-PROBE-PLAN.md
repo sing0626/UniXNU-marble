@@ -50,7 +50,7 @@ summary reports S4 clock source/branch rate 100,000,000 Hz with enable/prepare
 counts zero. That is a configured/cached clock rate, not a live SPI bit rate.
 Bus GPIO16..19 were in GPIO mode while suspended. The regulator summary
 reports pm8350c_l2 enabled at 1800 mV and pm8350c_l9 enabled at 3224 mV; the
-latter is the reported regulator value, not the DTS nominal 3200 mV. These
+latter matches the DTS value 0x3131c0 (3224 mV; an earlier note said 3200 mV in error). These
 Recovery observations do not establish what UEFI leaves enabled for XNU.
 
 The valid bounded capture is private

@@ -1,0 +1,38 @@
+diff --git a/iokit/Kernel/arm/hid/MarbleHID.cpp b/iokit/Kernel/arm/hid/MarbleHID.cpp
+index 08b19ff..af5b493 100755
+--- a/iokit/Kernel/arm/hid/MarbleHID.cpp
++++ b/iokit/Kernel/arm/hid/MarbleHID.cpp
+@@ -30,6 +30,7 @@
+ #include "IOHIDUsageTables.h"
+ 
+ extern "C" uint64_t mach_absolute_time(void);
++extern "C" void marble_touch_start(void);   /* iokit/Kernel/arm/touch/MarbleTouch.cpp */
+ 
+ /* One open client: the user client and its event callback. */
+ class IOHIDEventServiceClient : public OSObject {
+@@ -429,6 +430,7 @@ MarbleHIDTouch::start(IOService *provider)
+ 	gMarbleTouch = this;
+ 	registerService();
+ 	IOLog("MARBLE HID: touch registered\n");
++	marble_touch_start();   /* no-op unless boot-arg marbletouch=1 */
+ 	return true;
+ }
+ 
+diff --git a/iokit/conf/files.arm64 b/iokit/conf/files.arm64
+index 6c64aea..f4e13a8 100644
+--- a/iokit/conf/files.arm64
++++ b/iokit/conf/files.arm64
+@@ -20,3 +20,13 @@ iokit/Kernel/arm/hid/MarbleHID.cpp optional iokitcpp
+ iokit/Kernel/arm/hid/IOHIDEvent.cpp optional iokitcpp
+ iokit/Kernel/arm/hid/IOHIDEventServiceQueue.cpp optional iokitcpp
+ iokit/Kernel/arm/hid/IOHIDEventServiceUserClient.cpp optional iokitcpp
++
++# MARBLE Goodix touch (inactive unless boot-arg marbletouch=1)
++iokit/Kernel/arm/touch/MarbleTouch.cpp optional iokitcpp
++iokit/Kernel/arm/touch/marble_gpio_spi.c optional iokitcpp
++iokit/Kernel/arm/touch/marble_gpio_spi_tlmm.c optional iokitcpp
++iokit/Kernel/arm/touch/marble_gpio_version.c optional iokitcpp
++iokit/Kernel/arm/touch/goodix9916r_spi_read.c optional iokitcpp
++iokit/Kernel/arm/touch/goodix9916r_report_decoder.c optional iokitcpp
++iokit/Kernel/arm/touch/marble_goodix_touch.c optional iokitcpp
++iokit/Kernel/arm/touch/marble_rpmh_vreg.c optional iokitcpp

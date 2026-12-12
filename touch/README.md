@@ -1,5 +1,34 @@
 # POCO F5 Goodix 9916R touch bring-up notes
 
+## Legacy XNU 8796 GPIO touch path (2026-12-13, compile stage)
+
+`MarbleTouch.cpp` plus the host-tested C modules below form a complete touch
+reader for the legacy kernel, inactive unless boot-arg `marbletouch=1`:
+
+1. GPIO21 to input pull-up, GPIO20 (reset) to output low (marble DT active states).
+2. RPMh: resolve `ldoc2`/`ldoc9` in cmd-db (`0x80860000`, copied with aligned
+   word reads) and vote 1800 mV then 3224 mV (DT `0x3131c0` = 3,224,000 uV) on
+   an idle active TCS of AP DRV2 (`0x17a20000`, TCS offset `0xd00`) —
+   `marble_rpmh_vreg.c`, ported from FoXLinne/UniXNU_marble (BSD-2-Clause-Patent).
+3. Release reset, wait 100 ms, take GPIO16..19 into GPIO mode for the reader's
+   lifetime (`marble_gpio_spi_tlmm.c` saves and restores mux/OE/latch).
+4. One 36-byte version read at `0x10014` with checksum (`marble_gpio_version.c`).
+5. IC info at `0x10070` (whole-block checksum, length <= 256), report address
+   parsed dynamically (`marble_goodix_touch.c`); nothing is hard-coded.
+6. Poll GPIO21; on low read 26 bytes (head + two points + checksum), read the
+   remaining points for more than two contacts, clear the event with the only
+   write the transport allows (`F0 + BE32(address) + 00`), decode with
+   `goodix9916r_report_decoder.c` and feed `marble_hid_touch()` in panel pixels
+   (controller tenth-pixel units / 10).
+
+`marble-touch-xnu.patch` adds the sources to `iokit/conf/files.arm64` and calls
+`marble_touch_start()` from `MarbleHIDTouch::start()`; the Actions build copies
+the files into `iokit/Kernel/arm/touch/` and applies it on top of the v4 tree.
+Not done yet: a device run, edge/coordinate calibration against the 1125x2436
+logical canvas, interrupt-driven wakeup and suspend handling. Both peer ports
+power the rails themselves; this path does the same instead of assuming UEFI
+or Recovery left them on. GENI/GPI/SMMU are not touched.
+
 ## Latest physical-device observation
 
 Video `20261025_214554.mp4` subsequently verified temporary S4 clock activation,
