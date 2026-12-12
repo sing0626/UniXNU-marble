@@ -25,3 +25,10 @@ with tempfile.TemporaryDirectory(prefix='marble-host-') as temp:
             command += [str(ROOT / 'touch' / part) for part in source.split()]
         subprocess.run(command + ['-o', str(output)], check=True)
         subprocess.run([str(output)], check=True)
+    # Post-v4 unattended-test pstore layout (legacy-xnu/post-v4).
+    post = ROOT / 'legacy-xnu' / 'post-v4'
+    output = Path(temp) / 'marble_autotest'
+    subprocess.run(['clang', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
+                    '-I', str(post / 'files' / 'osfmk' / 'arm64'), str(post / 'test_marble_autotest.c'),
+                    '-o', str(output)], check=True)
+    subprocess.run([str(output)], check=True)

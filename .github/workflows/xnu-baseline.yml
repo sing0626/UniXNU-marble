@@ -99,7 +99,8 @@ jobs:
               assert hashlib.sha256(d).hexdigest() == e['sha256'], e['path']
           print('overlay files verified:', len(m['untracked_source_files']))
           EOF
-          # Post-v4 fixes and default-off diagnostics, applied in name order.
+          # Post-v4 fixes and default-off diagnostics: new files, then patches in name order.
+          [ -d legacy-xnu/post-v4/files ] && cp -R legacy-xnu/post-v4/files/. "$W/dxb/xnu/"
           for P in legacy-xnu/post-v4/*.patch; do
             [ -f "$P" ] || continue
             git -C "$W/dxb/xnu" apply --check "$GITHUB_WORKSPACE/$P"

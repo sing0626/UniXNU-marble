@@ -1,0 +1,116 @@
+diff -ru a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+--- a/osfmk/arm64/machine_routines.c	2026-12-13 02:29:20.694294561 +0800
++++ b/osfmk/arm64/machine_routines.c	2026-12-13 02:29:20.695409710 +0800
+@@ -28,6 +28,10 @@
+ 
+ #include <arm64/machine_machdep.h>
+ #include <arm64/proc_reg.h>
++#include <pexpert/arm64/board_config.h>
++#if defined(ARM64_BOARD_CONFIG_MARBLE)
++#include <arm64/marble_autotest.h>
++#endif
+ #include <arm/machine_cpu.h>
+ #include <arm/cpu_internal.h>
+ #include <arm/cpuid.h>
+@@ -746,6 +750,9 @@
+ void
+ halt_all_cpus(boolean_t reboot)
+ {
++#if defined(ARM64_BOARD_CONFIG_MARBLE)
++	marble_autotest_halt(reboot);   /* returns unless marbleautotest=1 */
++#endif
+ 	if (reboot) {
+ 		printf("MACH Reboot\n");
+ 		PEHaltRestart(kPERestartCPU);
+diff -ru a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
+--- a/osfmk/conf/files.arm64	2026-12-13 02:29:20.694194700 +0800
++++ b/osfmk/conf/files.arm64	2026-12-13 02:29:20.695045852 +0800
+@@ -41,6 +41,7 @@
+ osfmk/arm/arm_init.c	optional config_pmap_ppl
+ osfmk/arm64/arm_vm_init.c	optional config_pmap_ppl
+ osfmk/arm64/marble_early.c	standard
++osfmk/arm64/marble_autotest.c	standard
+ osfmk/arm64/arm64_hypercall.c	standard
+ osfmk/arm/io_map.c		standard
+ osfmk/arm64/loose_ends.c	standard
+diff -ru a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+--- a/osfmk/console/serial_console.c	2026-12-13 02:29:20.694451285 +0800
++++ b/osfmk/console/serial_console.c	2026-12-13 02:29:20.695661011 +0800
+@@ -46,6 +46,10 @@
+ #include <kern/cpu_data.h>
+ #include <kern/sched_prim.h>
+ #include <libkern/section_keywords.h>
++#include <pexpert/arm64/board_config.h>
++#if defined(ARM64_BOARD_CONFIG_MARBLE)
++#include <arm64/marble_autotest.h>
++#endif
+ 
+ #if __arm64__
+ #include <machine/machine_routines.h>
+@@ -250,6 +254,9 @@
+ 
+ 	poll = poll || in_debugger;
+ 
++#if defined(ARM64_BOARD_CONFIG_MARBLE)
++	marble_autotest_putc(c);
++#endif
+ 	if (c == '\n') {
+ 		_cnputc('\r', poll);
+ 	}
+@@ -287,6 +294,9 @@
+ #if defined(ARM64_BOARD_CONFIG_MARBLE)
+     if (os_atomic_load(&marble_video_console_quiet, relaxed) &&
+         !console_is_serial() && !panic_active()) {
++        for (int i = 0; i < size; i++) {
++            marble_autotest_putc(c[i]);   /* hidden from the screen, still logged */
++        }
+         return;
+     }
+ #endif
+diff -ru a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+--- a/pexpert/arm/pe_init.c	2026-12-13 02:29:20.694591214 +0800
++++ b/pexpert/arm/pe_init.c	2026-12-13 02:29:20.695845236 +0800
+@@ -21,6 +21,9 @@
+ #include <os/overflow.h>
+ 
+ #include <pexpert/arm64/board_config.h>
++#if defined(ARM64_BOARD_CONFIG_MARBLE)
++#include <arm64/marble_autotest.h>
++#endif
+ 
+ 
+ /* extern references */
+@@ -246,6 +249,9 @@
+ 	uint32_t        load_kernel_start_value = 0;
+ 	uint32_t        populate_registry_time_value = 0;
+ 
++#if defined(ARM64_BOARD_CONFIG_MARBLE)
++	marble_autotest_init();
++#endif
+ 	PE_init_printf(TRUE);
+ 
+ 	printf("iBoot version: %s\n", iBoot_version);
+diff -ru a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
+--- a/pexpert/arm/pe_kprintf.c	2026-12-13 02:29:20.694530842 +0800
++++ b/pexpert/arm/pe_kprintf.c	2026-12-13 02:29:20.695742612 +0800
+@@ -12,6 +12,10 @@
+ #include <kern/simple_lock.h>
+ #include <os/log_private.h>
+ #include <libkern/section_keywords.h>
++#include <pexpert/arm64/board_config.h>
++#if defined(ARM64_BOARD_CONFIG_MARBLE)
++#include <arm64/marble_autotest.h>
++#endif
+ 
+ /* Globals */
+ typedef void (*PE_kputc_t)(char);
+@@ -156,6 +160,9 @@
+ static void
+ serial_putc_crlf(char c)
+ {
++#if defined(ARM64_BOARD_CONFIG_MARBLE)
++	marble_autotest_putc(c);
++#endif
+ 	if (c == '\n') {
+ 		uart_putc('\r');
+ 	}

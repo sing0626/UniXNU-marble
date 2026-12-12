@@ -97,6 +97,7 @@ def main():
     parser.add_argument('--trace-graphics-services', action='store_true', help='Record bounded graphics process service matching, opens and waits')
     parser.add_argument('--synthetic-platform-uuid', action='store_true', help='Enable stable lab IOPlatformUUID inputs for CurrentHost preferences')
     parser.add_argument('--trace-hfs-errors', action='store_true', help='Enable bounded HFS clonefile and UFS strategy failure diagnostics')
+    parser.add_argument('--autotest-timeout', type=int, default=None, metavar='SECONDS', help='unattended run: pstore log at 0xa7000000, on panic or after SECONDS (0: panic only) set restart reason bootloader and reset (post-v4 patch 0002)')
     parser.add_argument('--ufs-trace', action='store_true', help='print the first 24 UFS transfers (marble_ufs_trace=1, post-v4 patch 0001)')
     parser.add_argument('--sample-ui-stacks', action='store_true', help='Capture three bounded UI process stack samples at 90/150/210 seconds')
     parser.add_argument('--audit-ui-assets', action='store_true', help='Read-only one-shot UI bundle size and CRC audit before launchd')
@@ -137,6 +138,10 @@ def main():
         if not args.continue_userspace:
             parser.error('--trace-hfs-errors requires --continue-userspace')
         cmdline += ' marble_hfs_error_trace=1'
+    if args.autotest_timeout is not None:
+        if args.autotest_timeout < 0:
+            parser.error('--autotest-timeout must be >= 0')
+        cmdline += ' marbleautotest=1' + (f' marbleautotest_timeout={args.autotest_timeout}' if args.autotest_timeout else '')
     if args.ufs_trace:
         cmdline += ' marble_ufs_trace=1'
     if args.sample_ui_stacks:
@@ -207,6 +212,8 @@ def main():
         raise SystemExit('kernel lacks Marble HID Home test support')
     if args.sample_ui_stacks and b'MARBLE SMP BEGIN' not in original:
         raise SystemExit('kernel lacks bounded UI stack sampler')
+    if args.autotest_timeout is not None and (b'MARBLE AUTOTEST' not in original or b'_marble_autotest_halt\0' not in original):
+        raise SystemExit('kernel lacks the post-v4 unattended-test support')
     if args.ufs_trace and b'MARBLE UFSTRACE' not in original:
         raise SystemExit('kernel lacks the post-v4 UFS transfer trace')
     if args.trace_hfs_errors and (b'MARBLE HFSERR' not in original or b'MARBLE UFSERR' not in original):
@@ -387,6 +394,7 @@ args = "{cmdline}"
         "synthetic_platform_uuid_enabled": args.synthetic_platform_uuid,
         "bounded_hfs_ufs_error_trace": args.trace_hfs_errors,
         "ufs_transfer_trace": args.ufs_trace,
+        "autotest_timeout_seconds": args.autotest_timeout,
         "bounded_ui_stack_samples": args.sample_ui_stacks,
         "readonly_ui_asset_audit": args.audit_ui_assets,
         "exclusive_mobilegestalt_cache_backup": args.reset_mg_cache,
