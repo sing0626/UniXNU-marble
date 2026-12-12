@@ -88,6 +88,7 @@ def main():
     parser.add_argument('--touch-state-probe', action='store_true', help='Opt into a read-only GCC/GENI clock/register snapshot; no touch-controller transaction')
     parser.add_argument('--touch-clock-probe', action='store_true', help='Temporarily enable only the S4 clock vote, read controller info, then restore; no touch-controller transaction')
     parser.add_argument('--touch-prereq-probe', action='store_true', help='Read-only SMMU, GPI context/status and TLMM prerequisite snapshot; no DMA or register writes')
+    parser.add_argument('--touch-reader', action='store_true', help='Start the default-off GPIO Goodix reader (marbletouch=1): RPMh touch rails, reset, version/IC-info reads, report polling into MarbleHIDTouch')
     parser.add_argument('--firmware', type=Path, help='Pinned marble SILICIUM_UEFI.fd input')
     parser.add_argument('--firmware-run', type=Path, help='Prepared firmware build run containing DarwinBoot inputs')
     parser.add_argument('--fdt', type=Path, help='Read-only marble DTB input captured from the target device')
@@ -163,6 +164,10 @@ def main():
         if not args.continue_userspace:
             parser.error('touch probes require --continue-userspace')
         cmdline += ' marbletouchprobe=' + ('3' if args.touch_prereq_probe else ('2' if args.touch_clock_probe else '1'))
+    if args.touch_reader:
+        if not args.continue_userspace or args.touch_state_probe or args.touch_clock_probe or args.touch_prereq_probe:
+            parser.error('--touch-reader requires userspace and excludes the older touch probes')
+        cmdline += ' marbletouch=1'
     if args.trace_graphics_output:
         if not (args.continue_userspace and args.boot_framebuffer_display):
             parser.error('--trace-graphics-output requires the display userspace trial')
@@ -189,6 +194,9 @@ def main():
     if args.touch_prereq_probe and any(marker not in original for marker in
             (b'MARBLE TOUCH PREREQ:', b'_marble_touch_prereq_snapshot\0', b'_marble_smmu_decode_stream\0')):
         parser.error('--touch-prereq-probe requires the read-only prerequisite module in the kernel')
+    if args.touch_reader and any(marker not in original for marker in
+            (b'marbletouch', b'MARBLE TOUCH: reader thread start', b'_marble_touch_start\0')):
+        parser.error('--touch-reader requires the GPIO touch reader in the kernel')
     if args.quiet_gui_console and any(symbol not in original for symbol in
             (b'_marble_console_pause_video\0', b'_marble_console_video_paused\0')):
         raise SystemExit('kernel lacks the panic-aware GUI console pause implementation')
@@ -369,7 +377,7 @@ args = "{cmdline}"
         "temporary_s4_clock_probe": args.touch_clock_probe,
         "readonly_touch_dma_prereq_snapshot": args.touch_prereq_probe,
         "touch_probe_mode": 3 if args.touch_prereq_probe else (2 if args.touch_clock_probe else (1 if args.touch_state_probe else 0)),
-        "physical_touch_driver_enabled": False,
+        "physical_touch_driver_enabled": args.touch_reader,
         "crypto_hash_method": "sha2-384",
         "synthetic_platform_uuid_enabled": args.synthetic_platform_uuid,
         "bounded_hfs_ufs_error_trace": args.trace_hfs_errors,
