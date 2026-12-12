@@ -1,0 +1,993 @@
+diff --git a/DarwinBootPkg/Driver/DarwinBoot.c b/DarwinBootPkg/Driver/DarwinBoot.c
+index 3b6cafc..1c3e9e8 100644
+--- a/DarwinBootPkg/Driver/DarwinBoot.c
++++ b/DarwinBootPkg/Driver/DarwinBoot.c
+@@ -12,6 +12,9 @@
+ #include <Protocol/LoadedImage.h>
+ #include <Protocol/GraphicsOutput.h>
+ #include <Protocol/SimpleFileSystem.h>
++#include <Protocol/RootStage.h>
++EFI_STATUS DarwinResidentRun(ROOT_STAGE_TABLE *,UINT64,UINT64,UINT64,UINT64,UINT64,UINT64,EFI_MEMORY_DESCRIPTOR *,UINTN,UINTN);
++
+ #include "BootArgs.h"
+ #include "BootVideo.h"
+ #include "PackedRamdisk.h"
+@@ -235,7 +238,7 @@ ParseKernel (CONST UINT8 *Data, UINTN Size, KERNEL *Kernel)
+       if ((Index - Name == sizeof ("com.apple.kernel") - 1) &&
+           (CompareMem (Data + Offset + Name, "com.apple.kernel", sizeof ("com.apple.kernel")) == 0)) {
+         if (Found || (U32 (Data + Header + 12) != 2) ||
+-            (U32 (Data + Header + 8) != U32 (Data + 8)) ||
++            ((U32 (Data + Header + 8) & 0x00ffffff) != (U32 (Data + 8) & 0x00ffffff)) ||
+             ((U32 (Data + Header + 24) & 0x80000000) == 0)) { return EFI_LOAD_ERROR; }
+         Found = TRUE;
+         Status = ParseKernelHeader (Data, Size, Header, &Member);
+@@ -267,7 +270,7 @@ ParseKernel (CONST UINT8 *Data, UINTN Size, KERNEL *Kernel)
+ 
+ STATIC
+ BOOLEAN
+-AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN ParentPath, UINTN *RamdiskOffset, UINTN *TrustCacheOffset, UINTN *AddonOffset, UINTN *PolicyOffset, UINT64 *WindowSize, BOOLEAN *KeepPacked)
++AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN ParentPath, UINTN *RamdiskOffset, UINTN *TrustCacheOffset, UINTN *AddonOffset, UINTN *PolicyOffset, UINTN *RootOffset, UINT64 *WindowSize, BOOLEAN *KeepPacked)
+ {
+   UINT32 Properties;
+   UINT32 Children;
+@@ -279,6 +282,7 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
+   UINTN  AddonCandidate;
+   UINTN  PolicyCandidate;
+   UINTN  MemoryCandidate;
++  UINTN  RootCandidate;
+   CONST UINT8 *Name;
+   UINTN  NameLength;
+ 
+@@ -289,6 +293,7 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
+   AddonCandidate = MAX_UINTN;
+   PolicyCandidate = MAX_UINTN;
+   MemoryCandidate = MAX_UINTN;
++  RootCandidate = MAX_UINTN;
+   if ((Depth > 64) || (Size - *Offset < 8)) { return FALSE; }
+   Properties = U32 (Data + *Offset);
+   Children = U32 (Data + *Offset + 4);
+@@ -326,6 +331,10 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
+       if ((PolicyCandidate != MAX_UINTN) || (Length != 16)) { return FALSE; }
+       PolicyCandidate = *Offset;
+     }
++    if (AsciiStrCmp ((CONST CHAR8 *)(Data + *Offset - 36), "RootDisks") == 0) {
++      if ((RootCandidate != MAX_UINTN) || (Length != 16)) { return FALSE; }
++      RootCandidate = *Offset;
++    }
+     if (AsciiStrCmp ((CONST CHAR8 *)(Data + *Offset - 36), "darwinboot-memory-size") == 0) {
+       if ((MemoryCandidate != MAX_UINTN) || (Length != 8)) { return FALSE; }
+       MemoryCandidate = *Offset;
+@@ -359,9 +368,13 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
+     *WindowSize = U64 (Data + MemoryCandidate);
+     if (!DarwinWindowSizeValid (*WindowSize)) { return FALSE; }
+   }
++  if ((Path == 2) && (RootCandidate != MAX_UINTN)) {
++    if (*RootOffset != MAX_UINTN) { return FALSE; }
++    *RootOffset = RootCandidate;
++  }
+   if (Children > (Size - *Offset) / 8) { return FALSE; }
+   for (Index = 0; Index < Children; Index++) {
+-    if (!AdtNode (Data, Size, Offset, Depth + 1, Path, RamdiskOffset, TrustCacheOffset, AddonOffset, PolicyOffset, WindowSize, KeepPacked)) { return FALSE; }
++    if (!AdtNode (Data, Size, Offset, Depth + 1, Path, RamdiskOffset, TrustCacheOffset, AddonOffset, PolicyOffset, RootOffset, WindowSize, KeepPacked)) { return FALSE; }
+   }
+   return TRUE;
+ }
+@@ -583,12 +596,17 @@ Boot (
+   BOOLEAN                         KeepPacked;
+   UINTN                           TrustCacheOffset;
+   UINT64                          TrustCacheAddress;
++  UINTN                           TrustCacheMemorySize;
++  UINTN                           Prefix;
++  UINT64                          KernelAddress;
+   UINTN                           AddonOffset;
+   UINT64                          AddonAddress;
+   VOID                            *Policies;
+   UINTN                           PolicySize;
+   UINTN                           PolicyOffset;
+   UINT64                          PolicyAddress;
++  UINTN                           RootOffset;
++  ROOT_STAGE_TABLE                *RootStage;
+   DARWIN_BOOT_ARGS                *Args;
+   EFI_MEMORY_DESCRIPTOR           *Map;
+   UINTN                           Capacity;
+@@ -621,6 +639,7 @@ Boot (
+       CommandLine[Index] = (CHAR8)Request->BootArgs[Index];
+     }
+   }
++Reload:
+   Root = NULL;
+   Image = NULL;
+   Tree = NULL;
+@@ -632,12 +651,26 @@ Boot (
+   TreePath = NULL;
+   Map = NULL;
+   Address = 0;
++  RootStage = NULL;
++  {
++    EFI_GUID Guid=ROOT_STAGE_GUID;
++    for (UINTN I=0;I<gST->NumberOfTableEntries;I++)
++      if (CompareGuid(&gST->ConfigurationTable[I].VendorGuid,&Guid))
++        RootStage=gST->ConfigurationTable[I].VendorTable;
++    if (RootStage && (RootStage->Magic!=ROOT_STAGE_MAGIC || RootStage->Version!=2)) return EFI_INCOMPATIBLE_VERSION;
++  }
+   Capacity = 0;
+   Status = gBS->HandleProtocol (Request->Volume, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+   if (EFI_ERROR (Status)) { return Status; }
+   Status = Fs->OpenVolume (Fs, &Root);
+   if (EFI_ERROR (Status)) { return Status; }
+-  Status = ReadFile (Root, Request->KernelPath, SIZE_128MB, &Image, &ImageSize);
++  if (RootStage && RootStage->Disks[2].Bytes) {
++    ROOT_STAGE_DISK *Update=&RootStage->Disks[2];
++    if (Update->Received!=Update->Bytes || Update->Count!=1) { Status=EFI_NOT_READY; goto Fail; }
++    ImageSize=Update->Bytes;
++    Image=AllocateCopyPool(ImageSize,(VOID *)(UINTN)Update->Extents[0].Address);
++    Status=Image ? EFI_SUCCESS : EFI_OUT_OF_RESOURCES;
++  } else Status = ReadFile (Root, Request->KernelPath, SIZE_128MB, &Image, &ImageSize);
+   if (EFI_ERROR (Status)) { goto Fail; }
+   Status = ParseKernel (Image, ImageSize, &Kernel);
+   if (EFI_ERROR (Status)) { goto Fail; }
+@@ -652,10 +685,11 @@ Boot (
+   RamdiskOffset = MAX_UINTN;
+   TrustCacheOffset = MAX_UINTN;
+   AddonOffset = MAX_UINTN;
++  RootOffset = MAX_UINTN;
+   PolicyOffset = MAX_UINTN;
+   WindowSize = 0;
+   KeepPacked = FALSE;
+-  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &AddonOffset, &PolicyOffset, &WindowSize, &KeepPacked) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &AddonOffset, &PolicyOffset, &RootOffset, &WindowSize, &KeepPacked) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
+   if (KeepPacked && (!RamdiskPacked || (RamdiskOffset == MAX_UINTN))) { Status = EFI_COMPROMISED_DATA; goto Fail; }
+   if (WindowSize == 0) { WindowSize = WINDOW_SIZE; }
+   if (Kernel.Base > MAX_UINT64 - WindowSize) { Status = EFI_LOAD_ERROR; goto Fail; }
+@@ -719,14 +753,33 @@ Boot (
+   }
+   Status = ReadBootVideo (Video);
+   if (EFI_ERROR (Status)) { goto Fail; }
+-  Status = AllocateWindow (&Kernel, WindowSize, &Address);
+-  if (EFI_ERROR (Status)) { goto Fail; }
+-  ArgsAddress = ALIGN_VALUE (Address + Kernel.End - Kernel.Base, SIZE_16KB);
++  if (RootOffset != MAX_UINTN) {
++    EFI_GUID RootGuid = ROOT_STAGE_GUID;
++    for (Index = 0; Index < gST->NumberOfTableEntries; Index++) {
++      if (CompareGuid (&gST->ConfigurationTable[Index].VendorGuid, &RootGuid)) {
++        RootStage = gST->ConfigurationTable[Index].VendorTable;
++        break;
++      }
++    }
++    if ((RootStage == NULL) || (RootStage->Magic != ROOT_STAGE_MAGIC) ||
++        (RootStage->Version != 2) || (RootStage->KernelBytes != WindowSize) ||
++        (RootStage->KernelBase == 0) || (RootStage->KernelBase & (BLOCK_SIZE - 1))) {
++      Status = EFI_COMPROMISED_DATA; goto Fail;
++    }
++    Address = RootStage->KernelBase + (Kernel.Base & (BLOCK_SIZE - 1));
++  } else {
++    Status = AllocateWindow (&Kernel, WindowSize, &Address);
++    if (EFI_ERROR (Status)) { goto Fail; }
++  }
++  TrustCacheMemorySize = ALIGN_VALUE (TrustCacheSize, SIZE_16KB);
++  Prefix = ALIGN_VALUE (TrustCacheMemorySize, BLOCK_SIZE);
++  KernelAddress = Address + Prefix;
++  ArgsAddress = ALIGN_VALUE (KernelAddress + Kernel.End - Kernel.Base, SIZE_16KB);
+   TreeAddress = ArgsAddress + EFI_PAGE_SIZE;
+   RamdiskAddress = ALIGN_VALUE (TreeAddress + TreeSize, EFI_PAGE_SIZE);
+   RamdiskBytes = ALIGN_VALUE (KeepPacked ? Request->RamdiskSize : RamdiskExpandedSize, EFI_PAGE_SIZE);
+-  TrustCacheAddress = RamdiskAddress + RamdiskBytes;
+-  AddonAddress = ALIGN_VALUE (TrustCacheAddress + TrustCacheSize, SIZE_16KB);
++  TrustCacheAddress = Address;
++  AddonAddress = ALIGN_VALUE (RamdiskAddress + RamdiskBytes, SIZE_16KB);
+   PolicyAddress = ALIGN_VALUE (AddonAddress + AddonSize, SIZE_16KB);
+   Used = ALIGN_VALUE (PolicyAddress + PolicySize, SIZE_16KB) - Address;
+   if (Used > WindowSize - BLOCK_SIZE) {
+@@ -736,22 +789,26 @@ Boot (
+   }
+   ZeroMem ((VOID *)(UINTN)Address, (UINTN)Used);
+   for (Index = 0; Index < Kernel.Count; Index++) {
+-    CopyMem ((VOID *)(UINTN)(Address + Kernel.Segments[Index].Address - Kernel.Base),
++    CopyMem ((VOID *)(UINTN)(KernelAddress + Kernel.Segments[Index].Address - Kernel.Base),
+              (UINT8 *)Image + Kernel.Segments[Index].FileOffset, (UINTN)Kernel.Segments[Index].FileSize);
+   }
+   Args = (DARWIN_BOOT_ARGS *)(UINTN)ArgsAddress;
+   Args->Revision = 2;
+   Args->Version = 2;
+-  Args->VirtualBase = Kernel.Base;
++  Args->VirtualBase = Kernel.Base - Prefix;
+   Args->PhysicalBase = Address;
+   Args->MemorySize = WindowSize;
+   Args->MemorySizeActual = WindowSize;
+   Args->TopOfKernelData = Address + Used;
+   CopyMem (Args->Video, Video, sizeof (Video));
+-  Args->DeviceTree = Kernel.Base + TreeAddress - Address;
++  Args->DeviceTree = Args->VirtualBase + TreeAddress - Address;
+   Args->DeviceTreeLength = (UINT32)TreeSize;
+   CopyMem (Args->CommandLine, CommandLine, sizeof (CommandLine));
+   CopyMem ((VOID *)(UINTN)TreeAddress, Tree, TreeSize);
++  if (RootStage != NULL) {
++    WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + RootOffset), (UINTN)RootStage);
++    WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + RootOffset + 8), sizeof (*RootStage));
++  }
+   if (Request->Ramdisk != NULL) {
+     if (KeepPacked) { CopyMem ((VOID *)(UINTN)RamdiskAddress, Request->Ramdisk, Request->RamdiskSize); }
+     else { CopyRamdisk ((VOID *)(UINTN)RamdiskAddress, Request->Ramdisk, Request->RamdiskSize, RamdiskPacked); }
+@@ -761,7 +818,7 @@ Boot (
+   if (TrustCaches != NULL) {
+     CopyMem ((VOID *)(UINTN)TrustCacheAddress, TrustCaches, TrustCacheSize);
+     WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + TrustCacheOffset), TrustCacheAddress);
+-    WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + TrustCacheOffset + 8), TrustCacheSize);
++    WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + TrustCacheOffset + 8), TrustCacheMemorySize);
+     FreePool (TrustCaches); TrustCaches = NULL;
+   }
+   if (Addon != NULL) {
+@@ -783,7 +840,7 @@ Boot (
+   Status = GetMap (&Map, &Capacity, &MapSize, &Key, &Stride);
+   if (EFI_ERROR (Status)) { goto Fail; }
+   Print (L"DARWINBOOT: ARM64 va=0x%lx pa=0x%lx args=0x%lx entry=0x%lx owned=0x%lx\n",
+-         Kernel.Base, Address, ArgsAddress, Address + Kernel.Entry - Kernel.Base, (UINT64)WindowSize);
++         Args->VirtualBase, Address, ArgsAddress, KernelAddress + Kernel.Entry - Kernel.Base, (UINT64)WindowSize);
+   Print (L"DARWINBOOT: video base=0x%lx display=%lu row=%lu width=%lu height=%lu depth=%lu\n",
+          Video[0], Video[1], Video[2], Video[3], Video[4], Video[5]);
+   Print (L"DARWINBOOT: command line: %a\n", CommandLine);
+@@ -795,20 +852,30 @@ Boot (
+   // screen first. This is what stays visible if the kernel never draws.
+   //
+   DEBUG ((DEBUG_ERROR, "\fDARWINBOOT: hand-off to the kernel\n\n"));
+-  DEBUG ((DEBUG_ERROR, "kernel   va 0x%lx  pa 0x%lx\n", Kernel.Base, Address));
+-  DEBUG ((DEBUG_ERROR, "entry    pa 0x%lx\n", Address + Kernel.Entry - Kernel.Base));
++  DEBUG ((DEBUG_ERROR, "kernel   va 0x%lx  pa 0x%lx\n", Kernel.Base, KernelAddress));
++  DEBUG ((DEBUG_ERROR, "entry    pa 0x%lx\n", KernelAddress + Kernel.Entry - Kernel.Base));
+   DEBUG ((DEBUG_ERROR, "args     pa 0x%lx  window 0x%lx bytes\n", ArgsAddress, (UINT64)WindowSize));
+   DEBUG ((DEBUG_ERROR, "video    base 0x%lx  %lux%lu  row %lu bytes  %lu bpp\n", Video[0], Video[3], Video[4], Video[2], Video[5]));
+   DEBUG ((DEBUG_ERROR, "entry words %08x %08x %08x %08x\n",
+-          ReadUnaligned32 ((CONST UINT32 *)(UINTN)(Address + Kernel.Entry - Kernel.Base)),
+-          ReadUnaligned32 ((CONST UINT32 *)(UINTN)(Address + Kernel.Entry - Kernel.Base + 4)),
+-          ReadUnaligned32 ((CONST UINT32 *)(UINTN)(Address + Kernel.Entry - Kernel.Base + 8)),
+-          ReadUnaligned32 ((CONST UINT32 *)(UINTN)(Address + Kernel.Entry - Kernel.Base + 12))));
++          ReadUnaligned32 ((CONST UINT32 *)(UINTN)(KernelAddress + Kernel.Entry - Kernel.Base)),
++          ReadUnaligned32 ((CONST UINT32 *)(UINTN)(KernelAddress + Kernel.Entry - Kernel.Base + 4)),
++          ReadUnaligned32 ((CONST UINT32 *)(UINTN)(KernelAddress + Kernel.Entry - Kernel.Base + 8)),
++          ReadUnaligned32 ((CONST UINT32 *)(UINTN)(KernelAddress + Kernel.Entry - Kernel.Base + 12))));
+   DEBUG ((DEBUG_ERROR, "CurrentEL %lu  SCTLR_EL1 0x%lx  TCR_EL1 0x%lx\n", DarwinCurrentEl () >> 2, READ_SYSREG (sctlr_el1), READ_SYSREG (tcr_el1)));
+   DEBUG ((DEBUG_ERROR, "ID_AA64MMFR0_EL1 0x%lx  (PARange %lu, 4 KiB granule %a)\n", READ_SYSREG (id_aa64mmfr0_el1),
+           READ_SYSREG (id_aa64mmfr0_el1) & 0xF, (((READ_SYSREG (id_aa64mmfr0_el1) >> 28) & 0xF) == 0xF) ? "NOT supported" : "supported"));
+   DEBUG ((DEBUG_ERROR, "ID_AA64PFR0_EL1  0x%lx\n", READ_SYSREG (id_aa64pfr0_el1)));
+   DEBUG ((DEBUG_ERROR, "\nExiting boot services. A green bar across the top\nmarks the loader handoff before the kernel branch.\n"));
++  if (RootStage && RootStage->WaitForHost) {
++    Status=DarwinResidentRun(RootStage,ArgsAddress,KernelAddress+Kernel.Entry-Kernel.Base,
++        Address,WindowSize,Video[0],Video[2]*Video[4],Map,MapSize,Stride);
++    FreePool(Map); Map=NULL;
++    if (EFI_ERROR(Status)) goto Fail;
++    Print(L"DARWINBOOT: kernel returned; system disks retained\r\n");
++    Status=((EFI_STATUS (*)(VOID))(UINTN)RootStage->WaitForHost)();
++    if (EFI_ERROR(Status) && Status!=EFI_NOT_READY) goto Fail;
++    goto Reload;
++  }
+   for (Attempt = 0; Attempt < 3; Attempt++) {
+     MapSize = Capacity;
+     Status = gBS->GetMemoryMap (&MapSize, Map, &Key, &Stride, &Version);
+@@ -818,7 +885,7 @@ Boot (
+     }
+     Status = gBS->ExitBootServices (mImage, Key);
+     if (!EFI_ERROR (Status)) {
+-      DarwinEnter (ArgsAddress, Address + Kernel.Entry - Kernel.Base, Address, WindowSize, Video[0], Video[2] * Video[4]);
++      DarwinEnter (ArgsAddress, KernelAddress + Kernel.Entry - Kernel.Base, Address, Used, Video[0], Video[2] * Video[4]);
+       CpuDeadLoop ();
+     }
+     if (Status != EFI_INVALID_PARAMETER) { CpuDeadLoop (); }
+@@ -834,18 +901,21 @@ Fail:
+   if (Policies != NULL) { FreePool (Policies); }
+   if (TreePath != NULL) { FreePool (TreePath); }
+   if (Map != NULL) { FreePool (Map); }
+-  if (Address != 0) { gBS->FreePages (Address, EFI_SIZE_TO_PAGES (WindowSize)); }
++  if ((Address != 0) && (RootStage == NULL)) { gBS->FreePages (Address, EFI_SIZE_TO_PAGES (WindowSize)); }
+   Print (L"DARWINBOOT: boot refused: %r; firmware retained\n", Status);
+   return Status;
+ }
+ 
+ STATIC UNIXNU_LOADER_PROTOCOL mLoader = { UNIXNU_LOADER_REVISION, Boot };
++STATIC EFI_GUID mResidentFaultGuid = ROOT_STAGE_FAULT_GUID;
++extern UINT64 DarwinResidentFaultInfo[3];
+ 
+ STATIC
+ EFI_STATUS
+ EFIAPI
+ Unload (EFI_HANDLE ImageHandle)
+ {
++  gBS->InstallConfigurationTable (&mResidentFaultGuid, NULL);
+   return gBS->UninstallMultipleProtocolInterfaces (ImageHandle, &gUniXNULoaderProtocolGuid, &mLoader, NULL);
+ }
+ 
+@@ -863,7 +933,10 @@ DarwinBootEntry (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
+   Status = gBS->HandleProtocol (ImageHandle, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded);
+   if (EFI_ERROR (Status)) { return Status; }
+   mImage = ImageHandle;
++  Status = gBS->InstallConfigurationTable (&mResidentFaultGuid, DarwinResidentFaultInfo);
++  if (EFI_ERROR (Status)) { return Status; }
+   Status = gBS->InstallMultipleProtocolInterfaces (&ImageHandle, &gUniXNULoaderProtocolGuid, &mLoader, NULL);
++  if (EFI_ERROR (Status)) { gBS->InstallConfigurationTable (&mResidentFaultGuid, NULL); }
+   if (!EFI_ERROR (Status)) {
+     Loaded->Unload = Unload;
+     Print (L"DARWINBOOT: loader v2 installed EL%u\n", (UINT32)(DarwinCurrentEl () >> 2));
+diff --git a/DarwinBootPkg/Driver/DarwinBoot.inf b/DarwinBootPkg/Driver/DarwinBoot.inf
+index 3a90c96..fd4fa05 100644
+--- a/DarwinBootPkg/Driver/DarwinBoot.inf
++++ b/DarwinBootPkg/Driver/DarwinBoot.inf
+@@ -14,6 +14,8 @@
+   BootVideo.h
+   DiagFont.h
+   Entry.S
++  Resident.c
++  ResidentContext.S
+ 
+ [Packages]
+   MdePkg/MdePkg.dec
+diff --git a/DarwinBootPkg/Driver/Entry.S b/DarwinBootPkg/Driver/Entry.S
+index a7a55c2..59f212d 100644
+--- a/DarwinBootPkg/Driver/Entry.S
++++ b/DarwinBootPkg/Driver/Entry.S
+@@ -5,10 +5,15 @@ ASM_FUNC(DarwinCurrentEl)
+   mrs x0, CurrentEL
+   ret
+ 
+-// x0=boot_args PA, x1=entry PA, x2=owned PA, x3=owned size, x4=frame buffer
++// x0=boot_args PA, x1=entry PA, x2=loaded PA, x3=loaded size, x4=frame buffer
+ // PA (0 for none), x5=its size in bytes. EL1 only.
+ ASM_FUNC(DarwinEnter)
+   msr daifset, #15
++  // The kernel installs its IRQ handler after early VM initialization.
++  msr icc_igrpen1_el1, xzr
++  msr cntv_ctl_el0, xzr
++  dsb sy
++  isb
+   // Paint the top 1/16 of the framebuffer green (BGRA 0xFF00FF00)
+   // before cache maintenance, MMU shutdown and the branch to the kernel.
+   cbz x4, 2f
+@@ -40,6 +45,17 @@ ASM_FUNC(DarwinEnter)
+   ic iallu
+   dsb sy
+   isb
++  // Preserve the final return frame, matching the marble HackiOS handoff.
++  mov x4, sp
++  sub x4, x4, #0x400
++  bic x4, x4, #63
++  add x5, x4, #0x4000
++4:
++  dc cvac, x4
++  add x4, x4, #64
++  cmp x4, x5
++  b.lo 4b
++  dsb sy
+   mrs x4, sctlr_el1
+   bic x4, x4, #1
+   bic x4, x4, #4
+diff --git a/README.md b/README.md
+index 3645a7e..9e8a418 100644
+--- a/README.md
++++ b/README.md
+@@ -17,6 +17,15 @@ and [green-bar diagnosis](https://unixnu.com/guide/debugging#green-bar).
+ Build and interface details: [documentation](https://unixnu.com/reference/components).
+ Sources and dependencies: [catalog](https://unixnu.com/reference/components).
+ 
++`ROOT_STAGE_SERVICE_GUID` supplies resident transport enter and resume hooks.
++DarwinBoot invokes enter after firmware memory writeback and invokes resume
++before firmware services resume. The board reserves the service CPU outside
++the OS CPU topology and retains controller ownership and USB descriptors.
++
++A RootStage table with `WaitForHost == 0` supplies disk and kernel memory
++handoff data for a normal boot. DarwinBoot exits boot services and enters
++the kernel; resident return hooks are used when `WaitForHost` is populated.
++
+ The optional `kernel.macho.vroot` sidecar carries up to 128 MiB of signed root
+ policies. The loader checks its envelope and supplies its physical range as
+ `/chosen/memory-map/RootPolicies`. XNU authenticates the policies using an owner
+diff --git a/Test/packed_ramdisk.py b/Test/packed_ramdisk.py
+index 87501ab..495dc15 100644
+--- a/Test/packed_ramdisk.py
++++ b/Test/packed_ramdisk.py
+@@ -6,7 +6,7 @@ from pathlib import Path
+ import struct
+ 
+ PAGE = 4096
+-MAX_INPUT = 256 * 1024**2
++MAX_INPUT = 1024**3
+ MAX_LOGICAL = 1024**4
+ ZERO = bytes(1024**2)
+ 
+@@ -69,7 +69,7 @@ def seed_identity(logical, extents):
+ def inspect(path):
+     size = path.stat().st_size
+     if not 0 < size <= MAX_INPUT:
+-        raise ValueError('Encoded RAM disk exceeds 256 MiB input bound')
++        raise ValueError('Encoded RAM disk exceeds 1 GiB input bound')
+     blob = path.read_bytes()
+     encoded_hash = hashlib.sha256(blob).hexdigest()
+     if blob[:8] == b'DBRDISK1':
+diff --git a/Test/test-kernel-parser.py b/Test/test-kernel-parser.py
+index bb21e23..406b697 100644
+--- a/Test/test-kernel-parser.py
++++ b/Test/test-kernel-parser.py
+@@ -62,6 +62,25 @@ with tempfile.TemporaryDirectory(prefix='darwinboot-kernel-') as tmp:
+         struct.pack_into(fmt, bad, offset, value)
+         assert check(bad) == status, (offset, value)
+     assert check(blob[:31]) == 3
++    collection = bytearray(8192)
++    root_segment = struct.pack('<II16sQQQQiiII', 0x19, 72, b'__TEXT', base, 8192, 0, 8192, 5, 5, 0, 0)
++    member = struct.pack('<8I', 0xfeedfacf, 0x100000c, 0xc0000002, 2, 2, 360, 0x80000000, 0)
++    entry = struct.pack('<IIQQII', 0x80000035, 56, base + 4096, 4096, 32, 0) + b'com.apple.kernel\0' + bytes(7)
++    struct.pack_into('<8I', collection, 0, 0xfeedfacf, 0x100000c, 2, 12, 3, 416, 0, 0)
++    collection[32:448] = root_segment + thread + entry
++    collection[4096:4488] = member + root_segment + thread
++    for root_subtype in (2, 0x80000002, 0xc0000002):
++        for member_subtype in (2, 0x80000002, 0xc0000002):
++            struct.pack_into('<I', collection, 8, root_subtype)
++            struct.pack_into('<I', collection, 4096 + 8, member_subtype)
++            assert check(collection) == 0, (root_subtype, member_subtype)
++    for offset, fmt, value in ((4096 + 8, '<I', 3), (4096 + 24, '<I', 0),
++                               (392 + 8, '<Q', base + 8192),
++                               (4096 + 32 + 72 + 272, '<Q', base + 2048),
++                               (4096 + 32 + 40, '<Q', 4096)):
++        bad = bytearray(collection)
++        struct.pack_into(fmt, bad, offset, value)
++        assert check(bad) == 1, (offset, value)
+     for filename in sys.argv[1:]:
+         assert check(Path(filename).read_bytes()) == 0, filename
+         print('PASS: actual kernel', filename)
+diff --git a/DarwinBootPkg/Driver/Resident.c b/DarwinBootPkg/Driver/Resident.c
+new file mode 100644
+index 0000000..529d1c1
+--- /dev/null
++++ b/DarwinBootPkg/Driver/Resident.c
+@@ -0,0 +1,321 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include <Uefi.h>
++#include <Library/BaseLib.h>
++#include <Library/BaseMemoryLib.h>
++#include <Library/MemoryAllocationLib.h>
++#include <Library/UefiBootServicesTableLib.h>
++#include <Library/UefiLib.h>
++#include <Protocol/RootStage.h>
++
++UINT64 DarwinResidentContext[48] __attribute__((aligned(64)));
++UINT64 DarwinResidentFaultInfo[16] __attribute__((aligned(64)));
++VOID DarwinResidentVectors(VOID);
++VOID DarwinResidentFault(VOID);
++UINTN DarwinResidentSave(VOID) __attribute__((returns_twice));
++VOID DarwinResidentReturn(VOID);
++VOID DarwinEnter(UINT64,UINT64,UINT64,UINT64,UINT64,UINT64);
++
++// MiCode marble-s-oss drivers/virt/gunyah/gh_virt_wdt.c, vendor-hypervisor SMCCC32 calls.
++#define VM_WDT_CONTROL 0x86000005U
++#define VM_WDT_STATUS  0x86000006U
++#define VM_WDT_PET     0x86000007U
++#define VM_WDT_TIME    0x86000008U
++STATIC BOOLEAN mWatchdogArmed;
++STATIC BOOLEAN mInterruptsSaved;
++STATIC UINT64 *mReturnTables;
++
++STATIC VOID *KernelPointer(UINT64 Address, UINTN Bytes, UINT64 Base, UINT64 Size, UINT64 Virtual)
++{
++  UINTN Bits=64-((DarwinResidentFaultInfo[15]>>16)&63);
++  if (Bits<25 || Bits>48) Bits=39;
++  UINT64 Mask=(1ULL<<Bits)-1;
++  UINT64 WalkAddress=Address&Mask;
++  UINT64 Table=DarwinResidentFaultInfo[14]&0x0000fffffffff000ULL;
++  UINTN First=4-(Bits-12+8)/9;
++  for (UINTN Level=First;Level<4;Level++) {
++    if (Table<Base || Table-Base>Size-EFI_PAGE_SIZE) return NULL;
++    UINTN Shift=12+9*(3-Level);
++    UINT64 Entry=((UINT64 *)(UINTN)Table)[(WalkAddress>>Shift)&511];
++    if (!(Entry&1)) return NULL;
++    if (Level==3 || (Entry&3)==1) {
++      UINT64 BlockMask=(1ULL<<Shift)-1;
++      UINT64 Physical=(Entry&0x0000fffffffff000ULL&~BlockMask)|(WalkAddress&BlockMask);
++      if (Physical<Base || Bytes>Size || Physical-Base>Size-Bytes) return NULL;
++      return (VOID *)(UINTN)Physical;
++    }
++    Table=Entry&0x0000fffffffff000ULL;
++  }
++  return NULL;
++}
++
++STATIC BOOLEAN ReadKernel(UINT64 Address, VOID *Buffer, UINTN Bytes, UINT64 Base, UINT64 Size, UINT64 Virtual)
++{
++  UINTN Done=0;
++  while (Done<Bytes) {
++    UINTN Count=MIN(Bytes-Done,EFI_PAGE_SIZE-((Address+Done)&EFI_PAGE_MASK));
++    VOID *Source=KernelPointer(Address+Done,Count,Base,Size,Virtual);
++    if (!Source) return FALSE;
++    CopyMem((UINT8 *)Buffer+Done,Source,Count);
++    Done+=Count;
++  }
++  return TRUE;
++}
++
++STATIC VOID DumpKernelString(CONST CHAR16 *Name, UINT64 Address, UINT64 Base, UINT64 Size, UINT64 Virtual)
++{
++  CHAR8 Text[256];
++  if (!ReadKernel(Address,Text,sizeof(Text)-1,Base,Size,Virtual)) return;
++  Text[sizeof(Text)-1]=0;
++  Print(L"Resident %s: %a\r\n",Name,Text);
++}
++
++STATIC VOID DumpKernelFault(UINT64 Base, UINT64 Size, UINT64 Args)
++{
++  UINT64 Virtual=*(UINT64 *)(UINTN)(Args+8);
++  Print(L"Resident x0=%lx x1=%lx x2=%lx x3=%lx\r\n",DarwinResidentFaultInfo[3],
++      DarwinResidentFaultInfo[4],DarwinResidentFaultInfo[5],DarwinResidentFaultInfo[6]);
++  Print(L"Resident x4=%lx x5=%lx x6=%lx x7=%lx\r\n",DarwinResidentFaultInfo[7],
++      DarwinResidentFaultInfo[8],DarwinResidentFaultInfo[9],DarwinResidentFaultInfo[10]);
++  DumpKernelString(L"message",DarwinResidentFaultInfo[4],Base,Size,Virtual);
++  DumpKernelString(L"format",DarwinResidentFaultInfo[5],Base,Size,Virtual);
++  UINT64 Arguments[8],Values[8];
++  if (ReadKernel(DarwinResidentFaultInfo[6],Arguments,sizeof(Arguments),Base,Size,Virtual)) {
++    Print(L"Resident arguments: %lx %lx %lx %lx %lx %lx %lx %lx\r\n",
++        Arguments[0],Arguments[1],Arguments[2],Arguments[3],Arguments[4],Arguments[5],Arguments[6],Arguments[7]);
++    if (ReadKernel(Arguments[0],Values,sizeof(Values),Base,Size,Virtual)) {
++      Print(L"Resident varargs: %lx %lx %lx %lx %lx %lx %lx %lx\r\n",
++          Values[0],Values[1],Values[2],Values[3],Values[4],Values[5],Values[6],Values[7]);
++      for (UINTN Index=0;Index<4;Index++) DumpKernelString(L"argument string",Values[Index],Base,Size,Virtual);
++    }
++  }
++  Print(L"Resident fp=%lx lr=%lx sp=%lx\r\n",DarwinResidentFaultInfo[11],
++      DarwinResidentFaultInfo[12],DarwinResidentFaultInfo[13]);
++  Print(L"Resident ttbr1=%lx tcr=%lx\r\n",DarwinResidentFaultInfo[14],DarwinResidentFaultInfo[15]);
++  UINT64 Frame=DarwinResidentFaultInfo[11];
++  for (UINTN Index=0;Index<16;Index++) {
++    UINT64 Record[2];
++    if (!ReadKernel(Frame,Record,sizeof(Record),Base,Size,Virtual)) break;
++    Print(L"Resident frame %u: fp=%lx lr=%lx\r\n",Index,Record[0],Record[1]);
++    if (Record[0]==Frame) break;
++    Frame=Record[0];
++  }
++}
++
++STATIC EFI_STATUS PrepareProbeControl(UINT64 Base, UINT64 End, UINT64 Args)
++{
++  for (UINT64 Address=Base;Address+40<=End;Address+=8) {
++    UINT64 *Control=(VOID *)(UINTN)Address;
++    if (Control[0]!=0x5250454c4252414dULL || Control[1]!=0x315347524145424fULL) continue;
++    if (!mReturnTables) mReturnTables=AllocatePages(2);
++    if (!mReturnTables) return EFI_OUT_OF_RESOURCES;
++    ZeroMem(mReturnTables,2*EFI_PAGE_SIZE);
++    UINT64 Fault=(UINTN)&DarwinResidentFault, Return=(UINTN)&DarwinResidentReturn;
++    UINT64 Block=Fault&~0x1fffffULL;
++    if ((Return&~0x1fffffULL)!=Block || ((UINTN)DarwinResidentContext&~0x1fffffULL)!=Block)
++      return EFI_UNSUPPORTED;
++    mReturnTables[(Fault>>30)&511]=(UINTN)(mReturnTables+512)|3;
++    mReturnTables[512+((Fault>>21)&511)]=Block|0x601;
++    Control[0]=Args;
++    Control[1]=*(UINT64 *)(UINTN)(Args+8)+Args-Base;
++    Control[2]=Fault;
++    Control[3]=Return;
++    Control[4]=(UINTN)mReturnTables;
++    Print(L"Resident probe control=%lx return-table=%lx\r\n",Address,Control[4]);
++    return EFI_SUCCESS;
++  }
++  return EFI_SUCCESS;
++}
++STATIC UINT64 VmWatchdogCall(UINT32 Function, UINT32 Arg1, UINT32 Arg2, UINT64 *State)
++{
++  register UINT64 X0 __asm__("x0")=Function;
++  register UINT64 X1 __asm__("x1")=Arg1;
++  register UINT64 X2 __asm__("x2")=Arg2;
++  __asm__ volatile("smc #0" : "+r"(X0), "+r"(X1), "+r"(X2) ::
++      "x3","x4","x5","x6","x7","x8","x9","x10","x11","x12","x13","x14","x15","x16","x17","memory");
++  if (State) *State=X1;
++  return X0;
++}
++STATIC EFI_STATUS ArmVmWatchdog(VOID)
++{
++  UINT64 Control=0, Status=VmWatchdogCall(VM_WDT_STATUS,0,0,&Control);
++  if (Status) return EFI_DEVICE_ERROR;
++  Status=VmWatchdogCall(VM_WDT_CONTROL,2,0,NULL);
++  if (Status && !(Control&1)) Status=0;
++  if (!Status) Status=VmWatchdogCall(VM_WDT_TIME,32000,32000,NULL);
++  if (!Status) Status=VmWatchdogCall(VM_WDT_CONTROL,3,0,NULL);
++  if (!Status) Status=VmWatchdogCall(VM_WDT_PET,0,0,NULL);
++  Print(L"VM watchdog bark=32000 bite=32000 status=%lx\r\n",Status);
++  mWatchdogArmed=Status==0;
++  return Status ? EFI_DEVICE_ERROR : EFI_SUCCESS;
++}
++STATIC VOID DisarmVmWatchdog(VOID)
++{
++  if (mWatchdogArmed) {
++    VmWatchdogCall(VM_WDT_CONTROL,2,0,NULL);
++    mWatchdogArmed=FALSE;
++  }
++}
++
++#define DIST 0x17100000UL
++#define REDIST 0x17190000UL
++STATIC UINT32 mControl, mEnabled[32], mConfig[64];
++STATIC UINT8 mPriority[1024], mLocalPriority[32];
++STATIC UINT64 mRoutes[1024];
++STATIC UINT32 mLocalEnabled, mLocalConfig, mLocalGroup, mLocalGroupModifier, mBanks;
++// Use base-only MMIO instructions; firmware traps on post-indexed accesses.
++STATIC UINT32 Read32(UINTN Address) {
++  UINT32 Value;
++  __asm__ volatile("ldr %w0, [%1]" : "=r"(Value) : "r"(Address) : "memory");
++  return Value;
++}
++STATIC VOID Write32(UINTN Address, UINT32 Value) {
++  __asm__ volatile("str %w1, [%0]" :: "r"(Address), "r"(Value) : "memory");
++}
++STATIC UINT8 Read8(UINTN Address) {
++  UINT32 Value;
++  __asm__ volatile("ldrb %w0, [%1]" : "=r"(Value) : "r"(Address) : "memory");
++  return (UINT8)Value;
++}
++STATIC VOID Write8(UINTN Address, UINT8 Value) {
++  __asm__ volatile("strb %w1, [%0]" :: "r"(Address), "r"((UINT32)Value) : "memory");
++}
++STATIC UINT64 Read64(UINTN Address) {
++  UINT64 Value;
++  __asm__ volatile("ldr %0, [%1]" : "=r"(Value) : "r"(Address) : "memory");
++  return Value;
++}
++STATIC VOID Write64(UINTN Address, UINT64 Value) {
++  __asm__ volatile("str %1, [%0]" :: "r"(Address), "r"(Value) : "memory");
++}
++
++STATIC VOID SaveInterrupts(VOID)
++{
++  mControl=Read32(DIST);
++  mBanks=MIN((Read32(DIST+4)&31)+1,32);
++  for (UINTN i=1;i<mBanks;i++) {
++    mEnabled[i]=Read32(DIST+0x100+4*i);
++  }
++  // Preserve the firmware's active SPIs; unused IDs can belong to secure firmware.
++  for (UINTN i=32;i<MIN(mBanks*32,1020);i++) {
++    if ((mEnabled[i/32] & (1U << (i%32))) == 0) continue;
++    mPriority[i]=Read8(DIST+0x400+i);
++    mConfig[i/16]=Read32(DIST+0xc00+4*(i/16));
++    mRoutes[i]=Read64(DIST+0x6000+8*i);
++  }
++  mLocalEnabled=Read32(REDIST+0x100);
++  mLocalGroup=Read32(REDIST+0x80);
++  mLocalGroupModifier=Read32(REDIST+0xd00);
++  for (UINTN i=0;i<32;i++)
++    if (mLocalEnabled & (1U << i)) mLocalPriority[i]=Read8(REDIST+0x400+i);
++  mLocalConfig=Read32(REDIST+0xc04);
++}
++
++STATIC VOID RestoreInterrupts(VOID)
++{
++  for (UINTN i=1;i<mBanks;i++) {
++    // Retire kernel sources before restoring the firmware's interrupt handlers.
++    UINT32 Enabled=Read32(DIST+0x100+4*i)|mEnabled[i];
++    if (!Enabled) continue;
++    Write32(DIST+0x180+4*i,Enabled);
++    Write32(DIST+0x280+4*i,Enabled);
++    Write32(DIST+0x380+4*i,Enabled);
++  }
++  for (UINTN i=32;i<MIN(mBanks*32,1020);i++) {
++    if ((mEnabled[i/32] & (1U << (i%32))) == 0) continue;
++    Write8(DIST+0x400+i,mPriority[i]);
++    Write32(DIST+0xc00+4*(i/16),mConfig[i/16]);
++    Write64(DIST+0x6000+8*i,mRoutes[i]);
++  }
++  for (UINTN i=1;i<mBanks;i++)
++    if (mEnabled[i]) Write32(DIST+0x100+4*i,mEnabled[i]);
++  UINT32 LocalEnabled=Read32(REDIST+0x100)|mLocalEnabled;
++  Write32(REDIST+0x180,LocalEnabled); Write32(REDIST+0x280,LocalEnabled); Write32(REDIST+0x380,LocalEnabled);
++  Write32(REDIST+0x80,mLocalGroup); Write32(REDIST+0xd00,mLocalGroupModifier);
++  for (UINTN i=0;i<32;i++)
++    if (mLocalEnabled & (1U << i)) Write8(REDIST+0x400+i,mLocalPriority[i]);
++  Write32(REDIST+0xc04,mLocalConfig); Write32(REDIST+0x100,mLocalEnabled);
++  Write32(DIST,mControl);
++  __asm__ volatile("dsb sy\n\tisb" ::: "memory");
++}
++
++EFI_STATUS DarwinResidentRun(ROOT_STAGE_TABLE *Stage, UINT64 Args, UINT64 Entry,
++    UINT64 Base, UINT64 Size, UINT64 Video, UINT64 VideoBytes,
++    EFI_MEMORY_DESCRIPTOR *Map, UINTN MapSize, UINTN Stride)
++{
++  ROOT_STAGE_SERVICE *Service=NULL;
++  EFI_GUID ServiceGuid=ROOT_STAGE_SERVICE_GUID;
++  for (UINTN Index=0;Index<gST->NumberOfTableEntries;Index++) {
++    if (CompareGuid(&ServiceGuid,&gST->ConfigurationTable[Index].VendorGuid)) {
++      Service=gST->ConfigurationTable[Index].VendorTable;
++      if (!Service || Service->Magic!=ROOT_STAGE_SERVICE_MAGIC || !Service->Enter || !Service->Resume)
++        return EFI_COMPROMISED_DATA;
++      break;
++    }
++  }
++  EFI_STATUS Status=EFI_SUCCESS;
++  if (Service) {
++    VmWatchdogCall(VM_WDT_CONTROL,2,0,NULL);
++    mWatchdogArmed=FALSE;
++  } else {
++    Status=ArmVmWatchdog();
++    if (EFI_ERROR(Status)) return Status;
++  }
++  Stage->ReturnStub=(UINTN)&DarwinResidentReturn;
++  UINT64 LoadedEnd=*(UINT64 *)(UINTN)(Args+0x20);
++  Status=PrepareProbeControl(Base,LoadedEnd,Args);
++  if (EFI_ERROR(Status)) { DisarmVmWatchdog(); return Status; }
++  *(UINT64 *)(UINTN)(Args+0x800)=(UINTN)&DarwinResidentFault;
++  *(UINT64 *)(UINTN)(Args+0x808)=Stage->ReturnStub;
++  Print(L"Resident run=%p save=%p return=%p\r\n", (VOID *)(UINTN)&DarwinResidentRun,
++      (VOID *)(UINTN)&DarwinResidentSave, (VOID *)(UINTN)&DarwinResidentReturn);
++  ZeroMem(DarwinResidentFaultInfo,sizeof(DarwinResidentFaultInfo));
++  mInterruptsSaved=FALSE;
++  if (DarwinResidentSave()==0) {
++    __asm__ volatile("msr daifset, #15" ::: "memory");
++    // Preserve the return frame before accessing interrupt-controller registers.
++    UINT64 Stack;
++    __asm__ volatile("mov %0, sp" : "=r"(Stack));
++    for (UINT64 P=(Stack-0x2000)&~63ULL;P<Stack+0x2000;P+=64)
++      __asm__ volatile("dc cvac, %0" :: "r"(P) : "memory");
++    for (UINT64 P=(UINTN)DarwinResidentContext;P<(UINTN)(DarwinResidentContext+48);P+=64)
++      __asm__ volatile("dc cvac, %0" :: "r"(P) : "memory");
++    __asm__ volatile("dsb sy\n\tmsr vbar_el1, %0\n\tisb" :: "r"((UINTN)&DarwinResidentVectors) : "memory");
++    SaveInterrupts();
++    mInterruptsSaved=TRUE;
++    // The kernel owns only its allocated window. Retained firmware must reach RAM.
++    for (UINTN i=0;i<MapSize;i+=Stride) {
++      EFI_MEMORY_DESCRIPTOR *D=(VOID *)((UINT8 *)Map+i);
++      if ((D->Type>=EfiLoaderCode && D->Type<=EfiRuntimeServicesData) || D->Type==EfiACPIReclaimMemory || D->Type==EfiACPIMemoryNVS) {
++        for (UINT64 P=D->PhysicalStart;P<D->PhysicalStart+EFI_PAGES_TO_SIZE(D->NumberOfPages);P+=64) {
++          if (P>=Base && P<Base+Size) {
++            P=Base+Size-64;
++            continue;
++          }
++          __asm__ volatile("dc cvac, %0" :: "r"(P) : "memory");
++        }
++        VmWatchdogCall(VM_WDT_PET,0,0,NULL);
++      }
++    }
++    __asm__ volatile("dsb sy" ::: "memory");
++    VmWatchdogCall(VM_WDT_PET,0,0,NULL);
++    if (Service) {
++      Status=((EFI_STATUS (*)(VOID))(UINTN)Service->Enter)();
++      if (EFI_ERROR(Status)) { DisarmVmWatchdog(); return Status; }
++    }
++    DarwinEnter(Args,Stage->ReturnTest ? Stage->ReturnStub : Entry,Base,LoadedEnd-Base,Video,VideoBytes);
++  }
++  if (Service) ((VOID (*)(VOID))(UINTN)Service->Resume)();
++  DisarmVmWatchdog();
++  if (!DarwinResidentFaultInfo[1] && DarwinResidentFaultInfo[3])
++    DumpKernelString(L"panic",DarwinResidentFaultInfo[3],Base,Size,*(UINT64 *)(UINTN)(Args+8));
++  if (DarwinResidentFaultInfo[1]) {
++    Print(L"Resident fault ESR=%lx PC=%lx FAR=%lx\r\n",
++        DarwinResidentFaultInfo[0],DarwinResidentFaultInfo[1],DarwinResidentFaultInfo[2]);
++    DumpKernelFault(Base,Size,Args);
++  }
++  if (mInterruptsSaved) RestoreInterrupts();
++  Stage->ReturnTest=0;
++  Stage->ReturnCount++;
++  __asm__ volatile("msr daif, %0" :: "r"(DarwinResidentContext[8]) : "memory");
++  return EFI_SUCCESS;
++}
+diff --git a/DarwinBootPkg/Driver/ResidentContext.S b/DarwinBootPkg/Driver/ResidentContext.S
+new file mode 100644
+index 0000000..be95ff2
+--- /dev/null
++++ b/DarwinBootPkg/Driver/ResidentContext.S
+@@ -0,0 +1,228 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include <AsmMacroLib.h>
++.text
++.balign 64
++ASM_FUNC(DarwinResidentSave)
++  adrp x10, DarwinResidentContext
++  add x10, x10, :lo12:DarwinResidentContext
++  mrs x9, ttbr0_el1
++  str x9, [x10, #0]
++  mrs x9, ttbr1_el1
++  str x9, [x10, #8]
++  mrs x9, tcr_el1
++  str x9, [x10, #16]
++  mrs x9, mair_el1
++  str x9, [x10, #24]
++  mrs x9, sctlr_el1
++  str x9, [x10, #32]
++  mrs x9, vbar_el1
++  str x9, [x10, #40]
++  mrs x9, cpacr_el1
++  str x9, [x10, #48]
++  mrs x9, spsel
++  str x9, [x10, #56]
++  mrs x9, daif
++  str x9, [x10, #64]
++  mrs x9, cntv_ctl_el0
++  str x9, [x10, #72]
++  mrs x9, cntv_cval_el0
++  str x9, [x10, #80]
++  mrs x9, cntkctl_el1
++  str x9, [x10, #88]
++  mrs x9, tpidr_el1
++  str x9, [x10, #96]
++  mrs x9, tpidr_el0
++  str x9, [x10, #104]
++  mrs x9, tpidrro_el0
++  str x9, [x10, #112]
++  mrs x9, contextidr_el1
++  str x9, [x10, #120]
++  mrs x9, mdscr_el1
++  str x9, [x10, #128]
++  mrs x9, fpcr
++  str x9, [x10, #136]
++  mrs x9, fpsr
++  str x9, [x10, #144]
++  mrs x9, icc_pmr_el1
++  str x9, [x10, #152]
++  mrs x9, icc_igrpen1_el1
++  str x9, [x10, #160]
++  mrs x9, icc_bpr1_el1
++  str x9, [x10, #168]
++  mrs x9, icc_ctlr_el1
++  str x9, [x10, #368]
++  mov x9, sp
++  str x9, [x10, #176]
++  mrs x9, spsel
++  cbz x9, 1f
++  mrs x9, sp_el0
++  str x9, [x10, #184]
++1:
++  str x18, [x10, #192]
++  str x19, [x10, #200]
++  str x20, [x10, #208]
++  str x21, [x10, #216]
++  str x22, [x10, #224]
++  str x23, [x10, #232]
++  str x24, [x10, #240]
++  str x25, [x10, #248]
++  str x26, [x10, #256]
++  str x27, [x10, #264]
++  str x28, [x10, #272]
++  str x29, [x10, #280]
++  str x30, [x10, #288]
++  str d8, [x10, #304]
++  str d9, [x10, #312]
++  str d10, [x10, #320]
++  str d11, [x10, #328]
++  str d12, [x10, #336]
++  str d13, [x10, #344]
++  str d14, [x10, #352]
++  str d15, [x10, #360]
++  mov x0, #0
++  ret
++.balign 64
++ASM_FUNC(DarwinResidentReturn)
++  msr daifset, #15
++  adrp x16, DarwinResidentFaultInfo
++  add x16, x16, :lo12:DarwinResidentFaultInfo
++  str x0, [x16, #24]
++  mrs x17, ttbr1_el1
++  str x17, [x16, #112]
++  mrs x17, tcr_el1
++  str x17, [x16, #120]
++  dc cvac, x16
++  add x16, x16, #64
++  dc cvac, x16
++  dsb sy
++  .inst 0xd500409f // PAN=0
++  .inst 0xd500407f // UAO=0
++  mrs x9, sctlr_el1
++  bic x9, x9, #1
++  bic x9, x9, #4
++  bic x9, x9, #0x1000
++  msr sctlr_el1, x9
++  isb
++  adrp x10, DarwinResidentContext
++  add x10, x10, :lo12:DarwinResidentContext
++  ldr x9, [x10, #0]
++  msr ttbr0_el1, x9
++  ldr x9, [x10, #8]
++  msr ttbr1_el1, x9
++  ldr x9, [x10, #16]
++  msr tcr_el1, x9
++  ldr x9, [x10, #24]
++  msr mair_el1, x9
++  ldr x9, [x10, #40]
++  msr vbar_el1, x9
++  ldr x9, [x10, #48]
++  msr cpacr_el1, x9
++  isb
++  tlbi vmalle1
++  dsb sy
++  ic iallu
++  isb
++  ldr x9, [x10, #32]
++  msr sctlr_el1, x9
++  isb
++  ldr x9, [x10, #56]
++  cbz x9, 2f
++  msr spsel, #1
++  ldr x9, [x10, #184]
++  msr sp_el0, x9
++  b 3f
++2:
++  msr spsel, #0
++3:
++  ldr x9, [x10, #176]
++  mov sp, x9
++  ldr x9, [x10, #96]
++  msr tpidr_el1, x9
++  ldr x9, [x10, #104]
++  msr tpidr_el0, x9
++  ldr x9, [x10, #112]
++  msr tpidrro_el0, x9
++  ldr x9, [x10, #120]
++  msr contextidr_el1, x9
++  ldr x9, [x10, #128]
++  msr mdscr_el1, x9
++  ldr x9, [x10, #136]
++  msr fpcr, x9
++  ldr x9, [x10, #144]
++  msr fpsr, x9
++  msr icc_igrpen1_el1, xzr
++  isb
++  ldr x9, [x10, #368]
++  msr icc_ctlr_el1, x9
++  isb
++  ldr x9, [x10, #152]
++  msr icc_pmr_el1, x9
++  ldr x9, [x10, #168]
++  msr icc_bpr1_el1, x9
++  ldr x9, [x10, #160]
++  msr icc_igrpen1_el1, x9
++  ldr x9, [x10, #88]
++  msr cntkctl_el1, x9
++  ldr x9, [x10, #80]
++  msr cntv_cval_el0, x9
++  ldr x9, [x10, #72]
++  msr cntv_ctl_el0, x9
++  ldr x18, [x10, #192]
++  ldr x19, [x10, #200]
++  ldr x20, [x10, #208]
++  ldr x21, [x10, #216]
++  ldr x22, [x10, #224]
++  ldr x23, [x10, #232]
++  ldr x24, [x10, #240]
++  ldr x25, [x10, #248]
++  ldr x26, [x10, #256]
++  ldr x27, [x10, #264]
++  ldr x28, [x10, #272]
++  ldr x29, [x10, #280]
++  ldr x30, [x10, #288]
++  ldr d8, [x10, #304]
++  ldr d9, [x10, #312]
++  ldr d10, [x10, #320]
++  ldr d11, [x10, #328]
++  ldr d12, [x10, #336]
++  ldr d13, [x10, #344]
++  ldr d14, [x10, #352]
++  ldr d15, [x10, #360]
++  mov x0, #1
++  ret
++
++// The handoff runs with interrupts masked. Recover faults through the saved frame.
++.balign 2048
++ASM_FUNC(DarwinResidentVectors)
++.rept 16
++  b DarwinResidentFault
++  .balign 128
++.endr
++ASM_FUNC(DarwinResidentFault)
++  msr daifset, #15
++  adrp x16, DarwinResidentFaultInfo
++  add x16, x16, :lo12:DarwinResidentFaultInfo
++  stp x0, x1, [x16, #24]
++  stp x2, x3, [x16, #40]
++  stp x4, x5, [x16, #56]
++  stp x6, x7, [x16, #72]
++  stp x29, x30, [x16, #88]
++  mov x17, sp
++  str x17, [x16, #104]
++  mrs x17, ttbr1_el1
++  str x17, [x16, #112]
++  mrs x17, tcr_el1
++  str x17, [x16, #120]
++  adrp x10, DarwinResidentFaultInfo
++  add x10, x10, :lo12:DarwinResidentFaultInfo
++  mrs x9, esr_el1
++  str x9, [x10]
++  mrs x9, elr_el1
++  str x9, [x10, #8]
++  mrs x9, far_el1
++  str x9, [x10, #16]
++  dc cvac, x10
++  add x17, x10, #64
++  dc cvac, x17
++  dsb sy
++  b DarwinResidentReturn

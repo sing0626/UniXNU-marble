@@ -1,0 +1,131 @@
+--- a/ldid.cpp
++++ b/ldid.cpp
+@@ -1453,6 +1453,31 @@
+     operator std::string() const {
+         return std::string(static_cast<char *>(data_), size_);
+     }
++};
++
++// A read-only streambuf backed by an mmap of the file, so reading it does not
++// copy it onto the heap. UniXNU signs inside installd, whose jetsam memory
++// limit a heap copy of a large application binary would exceed.
++class MapBuffer : public std::streambuf {
++  private:
++    Map map_;
++
++  public:
++    MapBuffer(const std::string &path) {
++        if (Look(path)) {
++            map_.open(path, O_RDONLY, PROT_READ, MAP_PRIVATE);
++            char *base(static_cast<char *>(map_.data()));
++            setg(base, base, base + map_.size());
++        }
++    }
++
++    static bool Look(const std::string &path) {
++        struct stat info;
++        return stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode) && info.st_size != 0;
++    }
++
++    const void *data() const { return map_.data(); }
++    size_t size() const { return map_.size(); }
+ };
+ #endif // LDID_NOTOOLS
+ 
+@@ -2438,6 +2463,9 @@
+ Hash Sign(const void *idata, size_t isize, std::streambuf &output, const std::string &identifier, const std::string &entitlements, bool merge, const std::string &requirements, const ldid::Signer &signer, const Slots &slots, uint32_t flags, uint8_t platform, const Progress &progress) {
+     Hash hash;
+ 
++    // UniXNU retains AMFI: a signature without CMS must be marked ad-hoc.
++    // Apply this inside the shared signer so nested bundles get it too.
++    if (!signer) flags |= kSecCodeSignatureAdhoc;
+ 
+     std::string team;
+     std::string common;
+@@ -2513,7 +2541,10 @@
+                 baton.entitlements_.assign(data, size);
+             }));
+ 
+-        if (!baton.entitlements_.empty() || !entitlements.empty()) {
++        // Native application installation needs an identifier even when the
++        // input executable has no entitlement blob. Keep nested library rules.
++        const bool application(!signer && mach_header.Swap(mach_header->filetype) == MH_EXECUTE);
++        if (application || !baton.entitlements_.empty() || !entitlements.empty()) {
+             auto combined(plist(baton.entitlements_));
+             _scope({ plist_free(combined); });
+             if (plist_get_node_type(combined) != PLIST_DICT) {
+@@ -2541,6 +2572,9 @@
+                 _scope({ free(key); });
+                 plist_dict_set_item(combined, key, plist_copy(value));
+             }
++
++            if (application && plist_dict_get_item(combined, "application-identifier") == NULL)
++                plist_dict_set_item(combined, "application-identifier", plist_new_string(identifier.c_str()));
+ 
+             baton.derformat_ = der(combined);
+ 
+@@ -2890,6 +2924,12 @@
+ }
+ 
+ void DiskFolder::Open(const std::string &path, const Functor<void (std::streambuf &, size_t, const void *)> &code) const {
++    // Map non-empty regular files so a large binary is never copied onto the heap.
++    if (MapBuffer::Look(Path(path))) {
++        MapBuffer data(Path(path));
++        code(data, data.size(), NULL);
++        return;
++    }
+     std::filebuf data;
+     auto result(data.open(Path(path).c_str(), std::ios::binary | std::ios::in));
+     _assert_(result == &data, "DiskFolder::Open(%s)", Path(path).c_str());
+@@ -3137,6 +3177,16 @@
+ };
+ 
+ static Hash Sign(const uint8_t *prefix, size_t size, std::streambuf &buffer, Hash &hash, std::streambuf &save, const std::string &identifier, const std::string &entitlements, bool merge, const std::string &requirements, const ldid::Signer &signer, const Slots &slots, size_t length, uint32_t flags, uint8_t platform, const Progress &progress) {
++#ifndef LDID_NOTOOLS
++    // When the file is mmap'd (DiskFolder::Open), sign straight from the mapping
++    // so a large binary is never copied onto the heap. The prefix peeked by the
++    // caller is the start of this same mapping, so the whole file is data()..size().
++    if (auto *mapped = dynamic_cast<MapBuffer *>(&buffer)) {
++        (void) prefix, (void) size, (void) length;
++        HashProxy proxy(hash, save);
++        return Sign(mapped->data(), mapped->size(), proxy, identifier, entitlements, merge, requirements, signer, slots, flags, platform, progress);
++    }
++#endif
+     // XXX: this is a miserable fail
+     std::stringbuf temp;
+     put(temp, prefix, size);
+@@ -3208,6 +3258,14 @@
+ 
+     std::string entitlements;
+     folder.Open(executable, fun([&](std::streambuf &buffer, size_t length, const void *flag) {
++#ifndef LDID_NOTOOLS
++        // Analyze reads only the load commands; sign straight from the mapping.
++        if (auto *mapped = dynamic_cast<MapBuffer *>(&buffer)) {
++            (void) length, (void) flag;
++            entitlements = alter(root, Analyze(mapped->data(), mapped->size()));
++            return;
++        }
++#endif
+         // XXX: this is a miserable fail
+         std::stringbuf temp;
+         copy(buffer, temp, length, progress);
+@@ -3253,7 +3311,9 @@
+     }
+ 
+     std::string failure(mac ? "Contents/|Versions/[^/]*/Resources/" : "");
+-    Expression nested("^(Frameworks/[^/]*\\.framework|PlugIns/[^/]*\\.appex(()|/[^/]*.app))/(" + failure + ")Info\\.plist$");
++    // Extensions/ holds ExtensionKit extensions (iOS 16 and later). Like PlugIns/ they are nested code
++    // with their own seal; signing them as plain resources leaves their seal invalid.
++    Expression nested("^(Frameworks/[^/]*\\.framework|PlugIns/[^/]*\\.appex(()|/[^/]*.app)|Extensions/[^/]*\\.appex)/(" + failure + ")Info\\.plist$");
+     std::map<std::string, Bundle> bundles;
+ 
+     if (!flag_w) {
+@@ -3268,7 +3328,7 @@
+             SubFolder subfolder(folder, bundle);
+ 
+             State remote;
+-            bundles[nested[1]] = Sign(root + bundle, subfolder, signer, remote, requirements, Starts(name, "PlugIns/") ? alter :
++            bundles[nested[1]] = Sign(root + bundle, subfolder, signer, remote, requirements, Starts(name, "PlugIns/") || Starts(name, "Extensions/") ? alter :
+                 static_cast<const Functor<std::string (const std::string &, const std::string &)> &>(fun([&](const std::string &, const std::string &) -> std::string { return entitlements; }))
+             , merge, platform, progress);
+             local.Merge(bundle, remote);

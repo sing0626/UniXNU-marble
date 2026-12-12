@@ -1,0 +1,121 @@
+--- /dev/null
++++ b/localoptions.h
+@@ -0,0 +1,12 @@
++#define DROPBEAR_SVR_PASSWORD_AUTH 0
++#define DROPBEAR_SVR_PAM_AUTH 0
++#define DROPBEAR_SVR_LOCALTCPFWD 0
++#define DROPBEAR_SVR_REMOTETCPFWD 0
++#define DROPBEAR_SVR_LOCALSTREAMFWD 0
++#define DROPBEAR_SVR_AGENTFWD 0
++#define DROPBEAR_SFTPSERVER 0
++#define DROPBEAR_RSA 0
++#define DROPBEAR_ECDSA 0
++#define ED25519_PRIV_FILENAME "/private/var/ngpu/marble-ssh-host-ed25519"
++#define MARBLE_ROOT_SHELL "/usr/libexec/marble-ssh-shell"
++#define DROPBEAR_SVR_DROP_PRIVS 0
+--- a/src/svr-auth.c
++++ b/src/svr-auth.c
+@@ -230,8 +230,6 @@
+  * returns DROPBEAR_SUCCESS on valid username, DROPBEAR_FAILURE on failure */
+ static int checkusername(const char *username, unsigned int userlen) {
+ 
+-	char* listshell = NULL;
+-	char* usershell = NULL;
+ 	uid_t uid;
+ 
+ 	TRACE(("enter checkusername"))
+@@ -305,37 +303,14 @@
+ 	}
+ #endif /* HAVE_GETGROUPLIST */
+ 
+-	TRACE(("shell is %s", ses.authstate.pw_shell))
+-
+-	/* check that the shell is set */
+-	usershell = ses.authstate.pw_shell;
+-	if (usershell[0] == '\0') {
+-		/* empty shell in /etc/passwd means /bin/sh according to passwd(5) */
+-		usershell = "/bin/sh";
+-	}
+-
+-	/* check the shell is valid. If /etc/shells doesn't exist, getusershell()
+-	 * should return some standard shells like "/bin/sh" and "/bin/csh" (this
+-	 * is platform-specific) */
+-	setusershell();
+-	while ((listshell = getusershell()) != NULL) {
+-		TRACE(("test shell is '%s'", listshell))
+-		if (strcmp(listshell, usershell) == 0) {
+-			/* have a match */
+-			goto goodshell;
+-		}
+-	}
+-	/* no matching shell */
+-	endusershell();
+-	TRACE(("no matching shell"))
+-	ses.authstate.checkusername_failed = 1;
+-	dropbear_log(LOG_WARNING, "User '%s' has invalid shell, rejected",
+-				ses.authstate.pw_name);
+-	return DROPBEAR_FAILURE;
+-	
+-goodshell:
+-	endusershell();
+-	TRACE(("matching shell"))
++	/* The marble USB service exposes a single board-owned shell for root. */
++	if (ses.authstate.pw_uid != 0 || strcmp(ses.authstate.pw_name, "root") != 0 ||
++			access(MARBLE_ROOT_SHELL, X_OK) != 0) {
++		dropbear_log(LOG_WARNING, "Root account or board shell unavailable (uid=%u, errno=%d)",
++				(unsigned)ses.authstate.pw_uid, errno);
++		ses.authstate.checkusername_failed = 1;
++		return DROPBEAR_FAILURE;
++	}
+ 
+ 	TRACE(("uid = %d", ses.authstate.pw_uid))
+ 	TRACE(("leave checkusername"))
+--- a/src/svr-authpubkey.c
++++ b/src/svr-authpubkey.c
+@@ -480,7 +480,7 @@
+ #endif
+ 	/* check file permissions, also whether file exists */
+ 	if (checkpubkeyperms() == DROPBEAR_FAILURE) {
+-		TRACE(("bad authorized_keys permissions, or file doesn't exist"))
++		dropbear_log(LOG_WARNING, "Cannot use authorized_keys from %s", svr_opts.authorized_keys_dir);
+ 	} else {
+ 		/* we don't need to check pw and pw_dir for validity, since
+ 		 * its been done in checkpubkeyperms. */
+--- a/src/svr-chansession.c
++++ b/src/svr-chansession.c
+@@ -996,7 +996,7 @@
+ 	addnewvar("USER", ses.authstate.pw_name);
+ 	addnewvar("LOGNAME", ses.authstate.pw_name);
+ 	addnewvar("HOME", ses.authstate.pw_dir);
+-	addnewvar("SHELL", get_user_shell());
++	addnewvar("SHELL", MARBLE_ROOT_SHELL);
+ 	if (getuid() == 0) {
+ 		addnewvar("PATH", DEFAULT_ROOT_PATH);
+ 	} else {
+@@ -1050,7 +1050,7 @@
+ 	svr_agentset(chansess);
+ #endif
+ 
+-	usershell = m_strdup(get_user_shell());
++	usershell = m_strdup(MARBLE_ROOT_SHELL);
+ 	run_shell_command(chansess->cmd, ses.maxfd, usershell);
+ 
+ 	/* only reached on error */
+--- a/src/svr-session.c
++++ b/src/svr-session.c
+@@ -22,6 +22,7 @@
+  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  * SOFTWARE. */
+ 
++#include <os/log.h>
+ #include "includes.h"
+ #include "session.h"
+ #include "dbutil.h"
+@@ -319,6 +320,7 @@
+ 	int havetrace = 0;
+ 
+ 	vsnprintf(printbuf, sizeof(printbuf), format, param);
++	os_log(OS_LOG_DEFAULT, "marble-dropbear: %{public}s", printbuf);
+ 
+ #ifndef DISABLE_SYSLOG
+ 	if (opts.usingsyslog) {

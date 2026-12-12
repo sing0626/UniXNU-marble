@@ -1,0 +1,64 @@
+[os]
+name = "ios-18.7.11-22H384"
+arch = "arm64e"
+darwin = "24.6.0"
+ios_version = "18.0"
+xnu_version = "11417.140.69"
+xnu_revision = "43a90889846e00bfb5cf1d255cdc0a701a1e05a4"
+driverkit_tag = "xnu-11417.140.69"
+
+[ipsw]
+url = "https://updates.cdn-apple.com/2026WinterFCS/226d78bb-5511-4c5e-acb2-afd14875b940/iPhone11,8_18.7.11_22H384_Restore.ipsw"
+product = "iPhone11,8"
+version = "18.7.11"
+build = "22H384"
+device_class = "n841ap"
+chip_id = 0x8020
+board_id = 0x0c
+fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
+
+[ipsw.sha256]
+"kernelcache.release.iphone11b" = "0aaecb5791ffcc20f62358ae05829ed03ff8157bd956d1f9140de2bfe694bb19"
+"DeviceTree.n841ap.im4p" = "f9aef993e1896526ee5f21b8986c8331930068249fd0168efc49961bc702400c"
+"094-31934-044.dmg.aea.trustcache" = "aa144dad088e904076f28a8727f25dcf5151768dc7ddd9a4de3c8782c3a22e2f"
+"094-32062-044.dmg.aea.trustcache" = "c56582b7c5b5cbfbe83ce467a1bbd59acaffb1871e367b1076e2ee1815479485"
+
+[kernel]
+patch = "patches/xnu-11417/arm64e.patch"
+gpu_patch = "patches/xnu-11417/gpu-trust-cache.patch"
+ui_patch = "patches/xnu-11417/phone-ui-startup.patch"
+filesystem_patch = "patches/xnu-11417/native-union-statfs-fsid.patch"
+performance_patch = "patches/xnu-11417/sheng-amp.patch"
+roots = ["com.apple.driver.AppleUSBXDCI", "com.apple.iokit.IOUSBDeviceFamily", "com.apple.driver.AppleUSBDeviceMux", "com.apple.driver.usb.AppleUSBCommon", "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib", "com.apple.driver.AppleARMPlatform", "com.apple.driver.AppleARMWatchdogTimer", "com.apple.driver.AppleAudioClockLibs", "com.apple.driver.AppleEffaceableStorage", "com.apple.driver.AppleIISController", "com.apple.driver.AppleM2ScalerCSCDriver", "com.apple.driver.AppleMobileFileIntegrity", "com.apple.driver.ApplePMGR", "com.apple.driver.IODARTFamily", "com.apple.filesystems.apfs", "com.apple.iokit.CoreAnalyticsFamily", "com.apple.iokit.IOAVFamily", "com.apple.iokit.IOAudio2Family", "com.apple.iokit.IOCECFamily", "com.apple.iokit.IOCryptoAcceleratorFamily", "com.apple.iokit.IOGPUFamily", "com.apple.iokit.IOHDCPFamily", "com.apple.iokit.IOMobileGraphicsFamily", "com.apple.iokit.IOReportFamily", "com.apple.iokit.IOSlowAdaptiveClockingFamily", "com.apple.iokit.IOStorageFamily", "com.apple.iokit.IOSurface", "com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.kext.AppleMatch", "com.apple.kext.CoreTrust", "com.apple.security.AppleImage4", "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOHIDEventDriver", "com.apple.kec.pthread"]
+
+[kernel.prelink]
+kernelcache_sha256 = "557ccde6e0a233594a7328df5177a77c2976e23e4c5dbb6132829bc0ed50fb70"
+early_security_init = "com.apple.driver.AppleMobileFileIntegrity=0xfffffff009083bcc"
+
+[upstream]
+commit = "5dc00d201496a1e7a72d1f5db23f041eb94ace1c"
+scripts_patch = "patches/UniXNU/ios18-static-if.patch"
+prelink_url = "https://github.com/UniXNU/XnuPrelink.git"
+prelink_commit = "9b950f2e104da77f494e8f2735c6f044f0e4db4d"
+prelink_patch = "patches/XnuPrelink/ios18-layout.patch"
+
+[payload]
+owned_memory_size = "0x200000000"
+root_volume_uuid = "D38FFE6A-C933-4C2C-BDE0-CCCDC3889156"
+kernel_args = ["-v", "serial=0", "keepsyms=1", "debug=0x14e", "msgbuf=1048576"]
+
+[ui_identity]
+product = "iPhone16,2"
+name = "iPhone 15 Pro Max"
+target_type = "D84"
+hardware_model = "D84AP"
+artwork_device_subtype = 2556
+# Standard 375-point mini screen family; use compact Dynamic Island (2556) metrics instead of 430pt Pro Max (2796).
+screen_category = 11
+compatible_device_fallback = "iPhone15,3"
+generation = 1602
+large_format_phone = false
+island_notch_location = 144
+chrome_identifier = "com.apple.dt.devicekit.chrome.phone8"
+oled_display = true
+udid_version = 2

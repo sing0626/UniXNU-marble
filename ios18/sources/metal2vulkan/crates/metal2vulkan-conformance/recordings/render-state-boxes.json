@@ -1,0 +1,835 @@
+{
+  "format": 1,
+  "case": "render-state-boxes",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_rect+tob_triangle+tob_solid+tob_read",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_rect+tob_triangle+tob_solid+tob_read",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 8,
+      "outcomes": [
+        {
+          "runs": 8,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "render-pipeline:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f17e0536057ade794ad4f34e42dfeea917b30c2d490c0c41a6e08776d8a9602"
+                        }
+                      }
+                    },
+                    {
+                      "name": "render-pipeline:1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "34bfffe6085e59aca331c2455b1226602416a43ca0d3fa60e8b757cd50ca0d4d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4ead74e2478c9a99b18bd17e46c9e653d10c730ef20d00962a5b227a5a40fd8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:read",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "185e6aba6815336be1f16ad8d8fe66d9de55d330d326d20513c15868fa3e6914"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:rects",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "73310b48368616896f9637d82b42612fa8f6c7dba373d6bf6a32567a9f1a6367"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:colors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8924ccf76859cbcbebbc2d5abc74d5b6ffea0c3b0866147f47f4e4f84b704705"
+                        }
+                      }
+                    },
+                    {
+                      "name": "clear",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7e66234cd745b3e9b22f591477558fb610f17f820abbf0aa5aaf6759da6e1701"
+                        }
+                      }
+                    },
+                    {
+                      "name": "boxes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5346954bacd13e4688a2ae9e91881691a3d84b45a30e1045dbe807752ec7bc20"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render-pipeline:0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render-pipeline:1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture:read",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:rects",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:colors",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pieces",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "pass",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "drawn",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAAA+AADAPgAAID8AAGA/AAAAPgAAwD4AACA/AABgPwAAAD4AAMA+AAAgPwAAYD8AAAA+AADAPgAAID8AAGA/AAAgQAAAoL8AAAAAAACAPwAAIEAAAKC/AAAAAAAAgD8AACBAAACgvwAAAAAAAIA/AAAgQAAAoL8AAAAAAACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAAAAPgAAwD4AACA/AABgPwAAAD4AAMA+AAAgPwAAYD8AAAA+AADAPgAAID8AAGA/AAAAPgAAwD4AACA/AABgPwAAIEAAAKC/AAAAAAAAgD8AACBAAACgvwAAAAAAAIA/AAAgQAAAoL8AAAAAAACAPwAAIEAAAKC/AAAAAAAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAAAD4AAMA+AAAgPwAAYD8AAAA+AADAPgAAID8AAGA/AAAAPgAAwD4AACA/AABgPwAAAD4AAMA+AAAgPwAAYD8AACBAAACgvwAAAAAAAIA/AAAgQAAAoL8AAAAAAACAPwAAIEAAAKC/AAAAAAAAgD8AACBAAACgvwAAAAAAAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAAA+AADAPgAAID8AAGA/AAAAPgAAwD4AACA/AABgPwAAAD4AAMA+AAAgPwAAYD8AAAA+AADAPgAAID8AAGA/AAAgQAAAoL8AAAAAAACAPwAAIEAAAKC/AAAAAAAAgD8AACBAAACgvwAAAAAAAIA/AAAgQAAAoL8AAAAAAACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAAAAPgAAwD4AACA/AABgPwAAAD4AAMA+AAAgPwAAYD8AAAA+AADAPgAAID8AAGA/AAAAPgAAwD4AACA/AABgPwAAIEAAAKC/AAAAAAAAgD8AACBAAACgvwAAAAAAAIA/AAAgQAAAoL8AAAAAAACAPwAAIEAAAKC/AAAAAAAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAAAD4AAMA+AAAgPwAAYD8AAAA+AADAPgAAID8AAGA/AAAAPgAAwD4AACA/AABgPwAAAD4AAMA+AAAgPwAAYD8AACBAAACgvwAAAAAAAIA/AAAgQAAAoL8AAAAAAACAPwAAIEAAAKC/AAAAAAAAgD8AACBAAACgvwAAAAAAAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAAA+AADAPgAAID8AAGA/AAAAPgAAwD4AACA/AABgPwAAAD4AAMA+AAAgPwAAYD8AAAA+AADAPgAAID8AAGA/AAAgQAAAoL8AAAAAAACAPwAAIEAAAKC/AAAAAAAAgD8AACBAAACgvwAAAAAAAIA/AAAgQAAAoL8AAAAAAACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAAAAPgAAwD4AACA/AABgPwAAAD4AAMA+AAAgPwAAYD8AAAA+AADAPgAAID8AAGA/AAAAPgAAwD4AACA/AABgPwAAIEAAAKC/AAAAAAAAgD8AACBAAACgvwAAAAAAAIA/AAAgQAAAoL8AAAAAAACAPwAAIEAAAKC/AAAAAAAAgD8AAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAAAAvwAAcEAAAAA/AACAPgAAAL8AAHBAAAAAPwAAgD4AAAC/AABwQAAAAD8AAIA+AAAAvwAAcEAAAAA/AACAPgAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAADBCAACQQgAAAD8AAABAAAA0QgAAkEIAAAA/AAAAQAAAOEIAAJBCAAAAPwAAAEAAADxCAACQQgAAAD8AAABAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAAAL8AAHBAAAAAPwAAgD4AAAC/AABwQAAAAD8AAIA+AAAAvwAAcEAAAAA/AACAPgAAAL8AAHBAAAAAPwAAgD4AAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAAAwQgAAkkIAAAA/AAAAQAAANEIAAJJCAAAAPwAAAEAAADhCAACSQgAAAD8AAABAAAA8QgAAkkIAAAA/AAAAQAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAAC/AABwQAAAAD8AAIA+AAAAvwAAcEAAAAA/AACAPgAAAL8AAHBAAAAAPwAAgD4AAAC/AABwQAAAAD8AAIA+AADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAAMEIAAJRCAAAAPwAAAEAAADRCAACUQgAAAD8AAABAAAA4QgAAlEIAAAA/AAAAQAAAPEIAAJRCAAAAPwAAAEAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAAAAvwAAcEAAAAA/AACAPgAAAL8AAHBAAAAAPwAAgD4AAAC/AABwQAAAAD8AAIA+AAAAvwAAcEAAAAA/AACAPgAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAADBCAACWQgAAAD8AAABAAAA0QgAAlkIAAAA/AAAAQAAAOEIAAJZCAAAAPwAAAEAAADxCAACWQgAAAD8AAABAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAMA/AAAQwAAAkEAAAEC/AADAPwAAEMAAAJBAAABAvwAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAAAwQgAAmEIAAAA/AAAAQAAANEIAAJhCAAAAPwAAAEAAADhCAACYQgAAAD8AAABAAAA8QgAAmEIAAAA/AAAAQAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADAPwAAEMAAAJBAAABAvwAAwD8AABDAAACQQAAAQL8AAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAAMEIAAJpCAAAAPwAAAEAAADRCAACaQgAAAD8AAABAAAA4QgAAmkIAAAA/AAAAQAAAPEIAAJpCAAAAPwAAAEAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAADBCAACcQgAAAD8AAABAAAA0QgAAnEIAAAA/AAAAQAAAOEIAAJxCAAAAPwAAAEAAADxCAACcQgAAAD8AAABAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAADwwAAA8MAAAPDAAAAwQgAAnkIAAAA/AAAAQAAANEIAAJ5CAAAAPwAAAEAAADhCAACeQgAAAD8AAABAAAA8QgAAnkIAAAA/AAAAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 16,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "Draw Errors Validation\nThe scissor rectangle count (2) should be equal to the viewport count (1) or should be 1."
+        }
+      }
+    }
+  ],
+  "costs": [
+    {
+      "venue": "Apple M3 Max",
+      "runs": 8,
+      "measured": "8 run(s) of the whole selection on Apple M3 Max, in the case set's own order, the largest each count reached",
+      "contrasted": "8 run(s) of each case on its own on Apple M3 Max, nothing before it on the device, the largest each count reached",
+      "bounds": {
+        "addressable_buffers_made": 1,
+        "arena_pools_made": 2,
+        "argument_objects_retained": 3,
+        "argument_samplers_taken": 2,
+        "argument_tables_held_at_bind": 6,
+        "argument_tables_retained": 3,
+        "bare_starts": 1,
+        "batches_submitted_by_waiters": 1,
+        "batches_with_none_pending": 1,
+        "bind_views_worked_out": 1,
+        "blocks_ahead_hurried": 1,
+        "blocks_ahead_waited_for": 2,
+        "bound_offsets_moved": 3,
+        "command_buffers_begun": 4,
+        "command_buffers_begun_batch_barriers": 1,
+        "command_buffers_begun_batch_work": 1,
+        "command_buffers_begun_encoders": 2,
+        "command_buffers_deferred": 2,
+        "command_buffers_submitted": 4,
+        "commands_recorded.begin_command_buffer": 4,
+        "commands_recorded.cmd_begin_render_pass": 1,
+        "commands_recorded.cmd_bind_descriptor_sets": 6,
+        "commands_recorded.cmd_bind_pipeline": 2,
+        "commands_recorded.cmd_clear_color_image": 1,
+        "commands_recorded.cmd_copy_buffer": 1,
+        "commands_recorded.cmd_copy_buffer_to_image": 1,
+        "commands_recorded.cmd_copy_image_to_buffer": 1,
+        "commands_recorded.cmd_draw": 6,
+        "commands_recorded.cmd_end_render_pass": 1,
+        "commands_recorded.cmd_pipeline_barrier": 5,
+        "commands_recorded.cmd_push_constants": 4,
+        "commands_recorded.cmd_set_blend_constants": 1,
+        "commands_recorded.cmd_set_cull_mode": 1,
+        "commands_recorded.cmd_set_depth_bias": 1,
+        "commands_recorded.cmd_set_depth_compare_op": 1,
+        "commands_recorded.cmd_set_depth_test_enable": 1,
+        "commands_recorded.cmd_set_depth_write_enable": 1,
+        "commands_recorded.cmd_set_front_face": 1,
+        "commands_recorded.cmd_set_primitive_restart_enable": 1,
+        "commands_recorded.cmd_set_primitive_topology": 1,
+        "commands_recorded.cmd_set_scissor": 6,
+        "commands_recorded.cmd_set_stencil_compare_mask": 1,
+        "commands_recorded.cmd_set_stencil_op": 1,
+        "commands_recorded.cmd_set_stencil_reference": 1,
+        "commands_recorded.cmd_set_stencil_test_enable": 1,
+        "commands_recorded.cmd_set_stencil_write_mask": 1,
+        "commands_recorded.cmd_set_viewport": 3,
+        "commands_recorded.end_command_buffer": 4,
+        "commits_handed_off": 1,
+        "commits_taken_in": 1,
+        "completed_waits": 4,
+        "completed_where_seen": 1,
+        "completion_arms": 1,
+        "completion_arms_after_a_wake": 1,
+        "completion_waiter_parks": 1,
+        "creation_pipelines_drawn": 2,
+        "creation_pipelines_made": 2,
+        "creation_render_pipelines_drawn": 2,
+        "creation_render_pipelines_made": 2,
+        "descriptor_keys_built": 2,
+        "device_memory_allocated": 276824192,
+        "draw_shapes_made": 3,
+        "draw_shapes_reused": 1,
+        "draw_states_recorded": 33,
+        "draws_rebind_stopped": 2,
+        "draws_settled": 3,
+        "driver_diagnostics_withheld": 2,
+        "encoder_command_buffers_begun": 2,
+        "fence_waits": 1,
+        "finales_folded": 1,
+        "functions_shared": 2,
+        "functions_translated": 3,
+        "gate_waits": 1,
+        "gate_waits_slept": 1,
+        "graphics_pipelines_looked_up": 2,
+        "heap_tables_worked_out": 12,
+        "host_copy_blocks_made_in_place": 1,
+        "host_copy_blocks_readied": 1,
+        "host_texel_copies": 1,
+        "image_blocks_made_ahead": 2,
+        "image_blocks_made_in_place": 2,
+        "images_started_on_the_host": 1,
+        "inline_passes": 1,
+        "kept_draws_carry_dropped_between": 1,
+        "linked_use_questions_asked": 4,
+        "new_buffer_bytes_cleared": 4288,
+        "object_churn.buffers_evicted": 5,
+        "object_churn.buffers_parked": 4,
+        "object_churn.buffers_recycled": 2,
+        "object_churn.images_evicted": 2,
+        "object_churn.images_own_memory": 2,
+        "object_churn.images_parked": 1,
+        "object_churn.images_recycled": 1,
+        "object_churn.textures_image": 2,
+        "object_churn.vk_buffer_bindings": 2,
+        "object_churn.vk_buffers_destroyed": 5,
+        "object_churn.vk_buffers_made": 2,
+        "object_churn.vk_image_bindings": 1,
+        "object_churn.vk_image_views_made": 2,
+        "object_churn.vk_images_destroyed": 3,
+        "object_churn.vk_images_made": 1,
+        "pipeline_layouts_made": 2,
+        "pipeline_layouts_shared": 1,
+        "plain_buffer_blocks_made": 2,
+        "pooled_memory_blocks_made": 4,
+        "queue_submissions": 1,
+        "queues_sharing_a_vk_queue": 1,
+        "render_encoders_ended": 1,
+        "render_passes_begun_inline": 1,
+        "render_passes_made": 2,
+        "resident_textures_looked_at": 1,
+        "scheduled_where_submitted": 1,
+        "scheduler_passes_by_waiters": 1,
+        "scheduler_sleeps": 1,
+        "scheduler_wakes_commit": 1,
+        "set_zero_sets_found": 1,
+        "set_zero_sets_reused": 2,
+        "shader_modules_made": 3,
+        "shader_modules_shared": 2,
+        "slot_returns": 1,
+        "spare_command_pools_taken": 1,
+        "stage_entries_shared": 10,
+        "stage_entries_specialized": 3,
+        "stage_tables_read": 14,
+        "stage_tables_read_in_part": 6,
+        "submit_infos": 1,
+        "trail_waits": 1,
+        "variant_pipelines_made": 2,
+        "variants_taken_back": 1,
+        "wakes_completion_waiters": 1,
+        "wakes_spared": 7
+      },
+      "moving": {
+        "pooled_memory_blocks_made": 0
+      },
+      "composed": {
+        "addressable_buffers_made": 1,
+        "blocks_ahead_hurried": 1,
+        "blocks_ahead_waited_for": 2,
+        "command_buffers_deferred": 0,
+        "commands_recorded.cmd_begin_render_pass": 0,
+        "commands_recorded.cmd_bind_descriptor_sets": 0,
+        "commands_recorded.cmd_bind_pipeline": 0,
+        "commands_recorded.cmd_clear_color_image": 0,
+        "commands_recorded.cmd_copy_buffer": 0,
+        "commands_recorded.cmd_copy_buffer_to_image": 0,
+        "commands_recorded.cmd_copy_image_to_buffer": 0,
+        "commands_recorded.cmd_draw": 0,
+        "commands_recorded.cmd_end_render_pass": 0,
+        "commands_recorded.cmd_pipeline_barrier": 0,
+        "commands_recorded.cmd_push_constants": 3,
+        "commands_recorded.cmd_set_blend_constants": 0,
+        "commands_recorded.cmd_set_cull_mode": 0,
+        "commands_recorded.cmd_set_depth_bias": 0,
+        "commands_recorded.cmd_set_depth_compare_op": 0,
+        "commands_recorded.cmd_set_depth_test_enable": 0,
+        "commands_recorded.cmd_set_depth_write_enable": 0,
+        "commands_recorded.cmd_set_front_face": 0,
+        "commands_recorded.cmd_set_primitive_restart_enable": 0,
+        "commands_recorded.cmd_set_primitive_topology": 0,
+        "commands_recorded.cmd_set_scissor": 0,
+        "commands_recorded.cmd_set_stencil_compare_mask": 0,
+        "commands_recorded.cmd_set_stencil_op": 0,
+        "commands_recorded.cmd_set_stencil_reference": 0,
+        "commands_recorded.cmd_set_stencil_test_enable": 0,
+        "commands_recorded.cmd_set_stencil_write_mask": 0,
+        "commands_recorded.cmd_set_viewport": 0,
+        "commands_recorded.end_command_buffer": 0,
+        "creation_pipelines_drawn": 2,
+        "creation_render_pipelines_drawn": 2,
+        "creation_render_pipelines_made": 2,
+        "device_memory_allocated": 276824192,
+        "driver_diagnostics_withheld": 2,
+        "functions_translated": 3,
+        "host_copy_blocks_made_in_place": 0,
+        "host_copy_blocks_readied": 0,
+        "image_blocks_made_ahead": 2,
+        "image_blocks_made_in_place": 0,
+        "linked_use_questions_asked": 4,
+        "plain_buffer_blocks_made": 2,
+        "queues_sharing_a_vk_queue": 0,
+        "render_passes_made": 2,
+        "stage_entries_shared": 10,
+        "stage_entries_specialized": 3
+      },
+      "ceilings": {
+        "addressable_buffers_made": 1,
+        "arena_pools_made": 2,
+        "creation_pipelines_made": 2,
+        "pipeline_layouts_made": 2,
+        "pooled_memory_blocks_made": 4,
+        "shader_modules_made": 3,
+        "variant_pipelines_made": 2
+      },
+      "per_state": {
+        "pipelines": 2,
+        "states": 2
+      }
+    }
+  ],
+  "times": [
+    {
+      "leg": "metal",
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order, each round on a fresh device, our shader cache carried over between the cases of a round; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 3.18 and ours at 2.63; the legs run one after the other, so the per-call margin is judged only when both are 26.0 or under and within 2.0x of each other",
+      "instrument": 236,
+      "times": {
+        "case": "render-state-boxes",
+        "calls": 10,
+        "in_calls": 32022208,
+        "on_cpu": 1088082,
+        "blocked": 30945374,
+        "elsewhere": 7384916,
+        "spend": 39480167,
+        "spend_least": 36967209,
+        "spend_most": 40083414,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 1625,
+            "on_cpu": 1750,
+            "blocked": 0,
+            "wall_least": 1542,
+            "wall_most": 1916,
+            "wall_total": 4666,
+            "on_cpu_total": 4916,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 24037833,
+            "on_cpu": 655000,
+            "blocked": 23386124,
+            "wall_least": 22294875,
+            "wall_most": 24575417,
+            "wall_total": 24037833,
+            "on_cpu_total": 655000,
+            "blocked_total": 23386124
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 625,
+            "on_cpu": 750,
+            "blocked": 0,
+            "wall_least": 583,
+            "wall_most": 792,
+            "wall_total": 625,
+            "on_cpu_total": 750,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 7682916,
+            "on_cpu": 220042,
+            "blocked": 7461541,
+            "wall_least": 7386625,
+            "wall_most": 7824042,
+            "wall_total": 7682916,
+            "on_cpu_total": 220042,
+            "blocked_total": 7461541
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 37666,
+            "on_cpu": 37833,
+            "blocked": 0,
+            "wall_least": 33875,
+            "wall_most": 122166,
+            "wall_total": 157708,
+            "on_cpu_total": 158292,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 31750,
+            "on_cpu": 31875,
+            "blocked": 0,
+            "wall_least": 25125,
+            "wall_most": 36417,
+            "wall_total": 31750,
+            "on_cpu_total": 31875,
+            "blocked_total": 0
+          },
+          {
+            "call": "texture_2d_in_role",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 11000,
+            "on_cpu": 11125,
+            "blocked": 0,
+            "wall_least": 8042,
+            "wall_most": 11792,
+            "wall_total": 11000,
+            "on_cpu_total": 11125,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 1875,
+            "on_cpu": 2000,
+            "blocked": 0,
+            "wall_least": 1750,
+            "wall_most": 2084,
+            "wall_total": 1875,
+            "on_cpu_total": 2000,
+            "blocked_total": 0
+          }
+        ]
+      }
+    },
+    {
+      "leg": "ours",
+      "venue": "Apple M3 Max",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order, each round on a fresh device, our shader cache carried over between the cases of a round; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 3.18 and ours at 2.63; the legs run one after the other, so the per-call margin is judged only when both are 26.0 or under and within 2.0x of each other",
+      "instrument": 233,
+      "times": {
+        "case": "render-state-boxes",
+        "calls": 10,
+        "in_calls": 3716166,
+        "on_cpu": 2424791,
+        "blocked": 1304460,
+        "elsewhere": 569833,
+        "spend": 4269168,
+        "spend_least": 4038377,
+        "spend_most": 4772249,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 2292,
+            "on_cpu": 2375,
+            "blocked": 0,
+            "wall_least": 1709,
+            "wall_most": 3375,
+            "wall_total": 5417,
+            "on_cpu_total": 5667,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 226709,
+            "on_cpu": 230291,
+            "blocked": 0,
+            "wall_least": 220917,
+            "wall_most": 271750,
+            "wall_total": 226709,
+            "on_cpu_total": 230291,
+            "blocked_total": 0
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 500,
+            "on_cpu": 667,
+            "blocked": 0,
+            "wall_least": 417,
+            "wall_most": 1750,
+            "wall_total": 500,
+            "on_cpu_total": 667,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 1251083,
+            "on_cpu": 140666,
+            "blocked": 1129168,
+            "wall_least": 1071875,
+            "wall_most": 1315542,
+            "wall_total": 1251083,
+            "on_cpu_total": 140666,
+            "blocked_total": 1129168
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 47458,
+            "on_cpu": 47750,
+            "blocked": 0,
+            "wall_least": 43584,
+            "wall_most": 84583,
+            "wall_total": 2214001,
+            "on_cpu_total": 2023708,
+            "blocked_total": 198292
+          },
+          {
+            "call": "target",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 13042,
+            "on_cpu": 13166,
+            "blocked": 0,
+            "wall_least": 9209,
+            "wall_most": 21334,
+            "wall_total": 13042,
+            "on_cpu_total": 13166,
+            "blocked_total": 0
+          },
+          {
+            "call": "texture_2d_in_role",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 29583,
+            "on_cpu": 29792,
+            "blocked": 0,
+            "wall_least": 27625,
+            "wall_most": 40000,
+            "wall_total": 29583,
+            "on_cpu_total": 29792,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 833,
+            "on_cpu": 959,
+            "blocked": 0,
+            "wall_least": 666,
+            "wall_most": 1125,
+            "wall_total": 833,
+            "on_cpu_total": 959,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

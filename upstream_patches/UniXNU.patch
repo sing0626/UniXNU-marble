@@ -1,0 +1,1539 @@
+diff --git a/patches/mesa/turnip-frame-diagnostics.patch b/patches/mesa/turnip-frame-diagnostics.patch
+index c2dd1fa..3591d23 100644
+--- a/patches/mesa/turnip-frame-diagnostics.patch
++++ b/patches/mesa/turnip-frame-diagnostics.patch
+@@ -1,4 +1,5 @@
+ diff --git a/src/freedreno/vulkan/tu_frame_diagnostic.h b/src/freedreno/vulkan/tu_frame_diagnostic.h
++new file mode 100644
+ --- /dev/null
+ +++ b/src/freedreno/vulkan/tu_frame_diagnostic.h
+ @@ -0,0 +1,16 @@
+diff --git a/patches/xnu/architectural-timer-entry.patch b/patches/xnu/architectural-timer-entry.patch
+index 635ed0d..191920b 100644
+--- a/patches/xnu/architectural-timer-entry.patch
++++ b/patches/xnu/architectural-timer-entry.patch
+@@ -9,3 +9,17 @@
+  	// Setup timer interrupt routing; must be done before MMU is enabled
+  	mrs		x15, MPIDR_EL1						// Load MPIDR to get CPU number
+  	and		x15, x15, #0xFF						// CPU number is in MPIDR Affinity Level 0
++--- a/osfmk/arm64/machine_routines.c
+++++ b/osfmk/arm64/machine_routines.c
++@@ -2393,8 +2393,11 @@
++ 	uint64_t cntvctl = CNTV_CTL_EL0_ENABLE; /* One wants to use 32 bits, but "mrs" prefers it this way */
++ 
++ 	__builtin_arm_wsr64("CNTV_CTL_EL0", cntvctl);
+++	/* Native ArmCpu uses the virtual timer; physical timer access may trap to EL2. */
+++#if !defined(XNU_NATIVE_ARCH_TIMER) || !XNU_NATIVE_ARCH_TIMER
++ 	/* disable the physical timer as a precaution, as its registers reset to architecturally unknown values */
++ 	__builtin_arm_wsr64("CNTP_CTL_EL0", CNTP_CTL_EL0_IMASKED);
+++#endif
++ }
++ 
++ void
+diff --git a/patches/xnu/native-4k-bootstrap-capacity.patch b/patches/xnu/native-4k-bootstrap-capacity.patch
+index a047677..d347932 100644
+--- a/patches/xnu/native-4k-bootstrap-capacity.patch
++++ b/patches/xnu/native-4k-bootstrap-capacity.patch
+@@ -5,10 +5,10 @@
+   */
+  #define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 34)
+ +#elif !defined(APPLE_ARM64_ARCH_FAMILY) && !__ARM_16K_PG__
+-+/* Native 4 KiB: two roots plus up to seven L2 pages per 6 GiB mapping.
+++/* Native 4 KiB: two roots plus up to nine L2 pages per 8 GiB mapping.
+ + * The physical and virtual bases may each straddle an extra 1 GiB region.
+ + */
+-+#define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 16)
+++#define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 20)
+  #else /* defined(ARM_LARGE_MEMORY) */
+  #define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 8)
+  #endif /* defined(ARM_LARGE_MEMORY) */
+diff --git a/patches/xnu/native-trust-cache-runtime.patch b/patches/xnu/native-trust-cache-runtime.patch
+index 1d088a2..8247dbb 100644
+--- a/patches/xnu/native-trust-cache-runtime.patch
++++ b/patches/xnu/native-trust-cache-runtime.patch
+@@ -1,6 +1,6 @@
+ --- a/osfmk/kern/startup.c
+ +++ b/osfmk/kern/startup.c
+-@@ -751,7 +751,7 @@
++@@ -751,14 +751,17 @@
+  	csm_initialize_provisioning_profiles();
+  #endif
+  
+@@ -9,3 +9,17 @@
+  	kernel_bootstrap_log("trust_cache_init");
+  
+  	/* Initialize the runtime for the trust cache interface */
++-	trust_cache_runtime_init();
++-
++-	/* Load the static and engineering trust caches */
++-	load_static_trust_cache();
+++	extern bool native_prelink_trust_cache_ready __attribute__((weak_import));
+++	if (!&native_prelink_trust_cache_ready || !native_prelink_trust_cache_ready) {
+++		trust_cache_runtime_init();
+++
+++		/* Load the static and engineering trust caches */
+++		load_static_trust_cache();
+++	}
++ #endif
++ 
++ 	kernel_startup_initialize_upto(STARTUP_SUB_LOCKDOWN);
+diff --git a/patches/xnu/zzw-native-adreno-sandbox-grant.patch b/patches/xnu/zzw-native-adreno-sandbox-grant.patch
+index 85c2cef..90ecf66 100644
+--- a/patches/xnu/zzw-native-adreno-sandbox-grant.patch
++++ b/patches/xnu/zzw-native-adreno-sandbox-grant.patch
+@@ -2,7 +2,7 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
+ index e7d6592..f940ab2 100644
+ --- a/iokit/Kernel/IOUserClient.cpp
+ +++ b/iokit/Kernel/IOUserClient.cpp
+-@@ -4325,6 +4325,36 @@ is_io_service_set_authorization_id(
++@@ -4325,6 +4325,39 @@ is_io_service_set_authorization_id(
+  }
+  
+  /* Routine io_service_open_ndr */
+@@ -20,6 +20,9 @@ index e7d6592..f940ab2 100644
+ +	if (!list) {
+ +		return false;
+ +	}
+++	if (list->isEqualTo("*")) {
+++		return true;
+++	}
+ +	proc_selfname(name, sizeof(name));
+ +	for (const char * at = list->getCStringNoCopy(); *at;) {
+ +		size_t length = 0;
+@@ -39,7 +42,7 @@ index e7d6592..f940ab2 100644
+  kern_return_t
+  is_io_service_open_extended(
+  	io_object_t _service,
+-@@ -4353,7 +4383,7 @@ is_io_service_open_extended(
++@@ -4353,7 +4386,7 @@ is_io_service_open_extended(
+  	}
+  
+  #if CONFIG_MACF
+@@ -48,7 +51,7 @@ index e7d6592..f940ab2 100644
+  		return kIOReturnNotPermitted;
+  	}
+  #endif
+-@@ -4512,7 +4542,9 @@ is_io_service_open_extended(
++@@ -4512,7 +4545,9 @@ is_io_service_open_extended(
+  				res = kIOReturnNotPrivileged;
+  			}
+  #if CONFIG_MACF
+@@ -59,7 +62,7 @@ index e7d6592..f940ab2 100644
+  				IOLog("IOUC %s failed MACF in process %s\n",
+  				    client->getMetaClass()->getClassName(), creatorNameCStr);
+  				res = kIOReturnNotPermitted;
+-@@ -4520,6 +4552,7 @@ is_io_service_open_extended(
++@@ -4520,6 +4555,7 @@ is_io_service_open_extended(
+  #endif
+  
+  			if ((kIOReturnSuccess == res)
+diff --git a/patches/xnu/zzy-native-gpu-addon-mount.patch b/patches/xnu/zzy-native-gpu-addon-mount.patch
+index d96f127..54702ed 100644
+--- a/patches/xnu/zzy-native-gpu-addon-mount.patch
++++ b/patches/xnu/zzy-native-gpu-addon-mount.patch
+@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+ index a5ff474..4704203 100644
+ --- a/bsd/kern/kern_exec.c
+ +++ b/bsd/kern/kern_exec.c
+-@@ -7193,6 +7193,323 @@ uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
++@@ -7193,6 +7193,350 @@ uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
+  uint8_t native_owner_data_seed_sha256[32];
+  char native_owner_data_device_path[64];
+  
+@@ -71,7 +71,7 @@ index a5ff474..4704203 100644
+ + * be part of the Data seed and the seed's persistent store survives a plugin rebuild. Missing directories below /private/var/ngpu are
+ + * created. A malformed addon is refused as a whole; a file that cannot be written keeps its old content.
+ + * Counters for the boot log: files in the addon (-1 none), files written, files already equal, failures and the last error. */
+-+extern int native_ram_block_gpu_addon(const uint8_t **, uint64_t *) __attribute__((weak_import));
+++extern int native_boot_gpu_addon(const uint8_t **, uint64_t *);
+ +#include <libkern/zlib.h>
+ +/* zlib's state, from kalloc with its size in front (the default allocator of the kernel's zlib is not meant for this). */
+ +static voidpf
+@@ -209,7 +209,7 @@ index a5ff474..4704203 100644
+ +{
+ +	const uint8_t *addon = NULL;
+ +	uint64_t bytes = 0;
+-+	if (!native_ram_block_gpu_addon || !native_ram_block_gpu_addon(&addon, &bytes)) {
+++	if (!native_boot_gpu_addon(&addon, &bytes)) {
+ +		return;
+ +	}
+ +	uint32_t count = 0;
+@@ -311,6 +311,33 @@ index a5ff474..4704203 100644
+ +	native_gpu_addon_mount(p, scratch, 0x600, daemons_source, sizeof(daemons_source), daemons_point, sizeof(daemons_point),
+ +	    "/System/Library/LaunchDaemons/com.apple.backboardd.plist",
+ +	    "/System/Library/LaunchDaemons/org.blu-sharky.adrenoprobed.plist", &native_gpu_addon2_stage, &native_gpu_addon2_status);
+++	/* Phone layouts are separate resources in iOS; iPadOS omits these files. */
+++	volatile int phone_stage = 0, phone_status = -1;
+++	static const char control_source[] = "/private/var/ngpu/phone-control-center",
+++	    control_point[] = "/System/Library/PrivateFrameworks/ControlCenterUI.framework";
+++	native_gpu_addon_mount(p, scratch, 0x800, control_source, sizeof(control_source), control_point, sizeof(control_point),
+++	    "/System/Library/PrivateFrameworks/ControlCenterUI.framework/DefaultModuleSettings~ipad.plist",
+++	    "/System/Library/PrivateFrameworks/ControlCenterUI.framework/DefaultModuleSettings~iphone.plist",
+++	    &phone_stage, &phone_status);
+++	printf("phone control center resources: stage=%d status=%d\n", phone_stage, phone_status);
+++	static const char keyboard_source[] = "/private/var/ngpu/phone-keyboard",
+++	    keyboard_point[] = "/System/Library/PrivateFrameworks/TextInputUI.framework";
+++	native_gpu_addon_mount(p, scratch, 0x800, keyboard_source, sizeof(keyboard_source), keyboard_point, sizeof(keyboard_point),
+++	    "/System/Library/PrivateFrameworks/TextInputUI.framework/KBLayouts_iPad.dat",
+++	    "/System/Library/PrivateFrameworks/TextInputUI.framework/KBLayouts_iPhone.dat",
+++	    &phone_stage, &phone_status);
+++	printf("phone keyboard resources: stage=%d status=%d\n", phone_stage, phone_status);
+++	static const char collections_source[] = "/private/var/ngpu/collections";
+++	vnode_t collections = NULLVP;
+++	if (!vnode_lookup(collections_source, 0, &collections, vfs_context_current())) {
+++		vnode_put(collections);
+++		static const char collections_point[] = "/Library/Wallpaper/Collections";
+++		native_gpu_addon_mount(p, scratch, 0x800, collections_source, sizeof(collections_source),
+++		    collections_point, sizeof(collections_point),
+++		    "/Library/Wallpaper/Collections/Collections~ipad.plist",
+++		    "/Library/Wallpaper/Collections/Collections~iphone.plist", &native_gpu_addon3_stage, &native_gpu_addon3_status);
+++		return;
+++	}
+ +	/* The default iPadOS 17 wallpaper's layered animation with PNG images in place of its HEIC ones (no hardware HEVC decoder here).
+ +	 * The overlay carries the animation's documents and the PNG images; the sealed assets directory stays visible below it. */
+ +	static const char wallpaper_source[] = "/private/var/ngpu/wallpaper",
+@@ -392,7 +419,7 @@ diff --git a/bsd/miscfs/bindfs/bindfs.h b/bsd/miscfs/bindfs/bindfs.h
+ index c3bebc8..4555530 100644
+ --- a/bsd/miscfs/bindfs/bindfs.h
+ +++ b/bsd/miscfs/bindfs/bindfs.h
+-@@ -81,4 +81,7 @@
++@@ -81,5 +81,8 @@
+  //#define BINDFS_DEBUG 0
+ 
+  #define BINDM_CACHE 0x0001
+@@ -402,3 +429,33 @@ index c3bebc8..4555530 100644
+  #define BINDM_CASEINSENSITIVE 0x0000000000000002
+ 
+  typedef int (*vop_t)(void *);
++--- a/iokit/bsddev/IOKitBSDInit.cpp
+++++ b/iokit/bsddev/IOKitBSDInit.cpp
++@@ -1717,3 +1717,27 @@
++ 	}
++ 	return value;
++ }
+++
+++#include <machine/machine_routines.h>
+++extern unsigned long gPhysBase, gPhysSize;
+++// The GPU addon the loader placed after the trust caches (/chosen/memory-map/GpuAddon, scripts/make-gpu-addon.py), for the kernel's
+++// boot-time addon install (kern_exec.c). Boot memory, like the seed: never freed here. Returns 0 without one.
+++extern "C" int native_boot_gpu_addon(const uint8_t **data,uint64_t *bytes) {
+++  if(!data || !bytes)return 0;
+++  *data=nullptr;*bytes=0;
+++  IORegistryEntry *map=IORegistryEntry::fromPath("/chosen/memory-map",gIODTPlane);
+++  if(!map)return 0;
+++  OSData *range=OSDynamicCast(OSData,map->getProperty("GpuAddon"));
+++  uint64_t physical=0,size=0;
+++  if(range && range->getLength()==16){
+++    memcpy(&physical,range->getBytesNoCopy(),8);
+++    memcpy(&size,static_cast<const uint8_t *>(range->getBytesNoCopy())+8,8);
+++  }
+++  map->release();
+++  if(!size || size>(UINT64_C(64)<<20) || (physical&4095) || physical<gPhysBase || size>gPhysSize || physical-gPhysBase>gPhysSize-size)return 0;
+++  *data=reinterpret_cast<const uint8_t *>(ml_static_ptovirt(physical));
+++  if(!*data)return 0;
+++  *bytes=size;
+++  return 1;
+++}
+++
+diff --git a/patches/xnu/zzz-boot-progress.patch b/patches/xnu/zzz-boot-progress.patch
+index 4a188fb..433b339 100644
+--- a/patches/xnu/zzz-boot-progress.patch
++++ b/patches/xnu/zzz-boot-progress.patch
+@@ -211,7 +211,7 @@
+  	int data_error = native_owner_data_prepare(p, (user_addr_t)scratch_addr);
+ +	boot_progress_stage("Data mount returned");
+  	if (data_error) panic("offline scratch Data mount failed: %d", data_error);
+-+#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
+++#if (defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS) || (defined(XNU_ROOT_STAGE_CACHE) && XNU_ROOT_STAGE_CACHE)
+ +	extern int sheng_boot_watchdog_policy(void *, uint64_t);
+ +	boot_progress_stage("temporary watchdog launch policy enter");
+ +	int policy_error=sheng_boot_watchdog_policy(p, (uint64_t)scratch_addr);
+diff --git a/scripts/add-gpu-plugin-data.py b/scripts/add-gpu-plugin-data.py
+index 7fab8f0..4d5f26e 100644
+--- a/scripts/add-gpu-plugin-data.py
++++ b/scripts/add-gpu-plugin-data.py
+@@ -57,10 +57,13 @@ def main():
+             target = mount / 'ngpu/addons/NativeAdrenoMetal.bundle'
+             if target.exists():
+                 shutil.rmtree(target)
+-            target.parent.mkdir(parents=True)
++            target.parent.mkdir(parents=True, exist_ok=True)
+             for directory in (mount / 'ngpu', mount / 'ngpu/addons'):
+                 os.chmod(directory, 0o755)
+-            shutil.copytree(BUNDLE, target, symlinks=False)
++            shutil.copytree(BUNDLE, target, symlinks=False, copy_function=shutil.copyfile)
++            if clients:
++                (mount / 'ngpu/addons/NativeAdrenoMetal.clients').write_text('\n'.join(clients) + '\n')
++                os.chmod(mount / 'ngpu/addons/NativeAdrenoMetal.clients', 0o644)
+             marker = mount / 'ngpu/addons/NativeAdrenoMetal.publish'
+             if publish:
+                 marker.write_text('1\n')
+diff --git a/scripts/audit-amfi-pmgr-contract.py b/scripts/audit-amfi-pmgr-contract.py
+index ddd6aba..78dafce 100644
+--- a/scripts/audit-amfi-pmgr-contract.py
++++ b/scripts/audit-amfi-pmgr-contract.py
+@@ -20,6 +20,8 @@ def require(ok, message):
+ parser = argparse.ArgumentParser(description=__doc__)
+ parser.add_argument('--candidate', type=Path, default=ROOT /
+                     'build/xnu-prelink/native-owner-ufs-rootauth3-candidate.macho')
++parser.add_argument('--original-kernel', type=Path, default=ROOT /
++                    '.cache/firmware/kernelcache.macho/kernelcache.release.ipad7.decompressed')
+ args = parser.parse_args()
+ if not args.candidate.exists():
+     # Build products are pruned: a later candidate built from the same original kernelcache carries the same original
+@@ -100,7 +102,7 @@ words(0xfffffff004a20fbc, (0x12800000, 0xd65f03c0, 0xd65f03c0))
+ 
+ # The target-specific driver is inspected in the original supplied cache; it
+ # is not in this native candidate. Do not infer hardware semantics from its name.
+-original = (ROOT / '.cache/firmware/kernelcache.macho/kernelcache.release.ipad7.decompressed').read_bytes()
++original = args.original_kernel.read_bytes()
+ original_meta = macho(original)
+ 
+ 
+diff --git a/scripts/build-adreno-metal-plugin.py b/scripts/build-adreno-metal-plugin.py
+index a593449..80e775a 100644
+--- a/scripts/build-adreno-metal-plugin.py
++++ b/scripts/build-adreno-metal-plugin.py
+@@ -13,6 +13,7 @@ import re
+ import shutil
+ import subprocess
+ import sys
++import tempfile
+ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+@@ -23,10 +24,11 @@ parser.add_argument('--no-replay', action='store_true', help='omit the optional
+ args = parser.parse_args()
+ IOS27 = args.target == 'ios27'
+ OUT = ROOT / ('build/adreno-metal-plugin27' if IOS27 else 'build/adreno-metal-plugin')
++DESTINATION = OUT
++staging = tempfile.TemporaryDirectory(prefix='native_adreno_metal_')
++OUT = Path(staging.name)
+ bundle = OUT / 'NativeAdrenoMetal.bundle'
+-if OUT.exists():
+-    shutil.rmtree(OUT)
+-bundle.mkdir(parents=True)
++bundle.mkdir()
+ sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+ base = ['xcrun', 'clang', '-target', 'arm64e-apple-ios27.0' if IOS27 else 'arm64-apple-ios17.0', '-isysroot', sdk, '-O2', '-g', '-Wall', '-Wextra', '-Werror',
+         '-fstack-protector-strong']
+@@ -151,4 +153,8 @@ assert re.search(r'^Page size=4096$', detail, re.M)
+ (OUT / 'trust.json').write_text(json.dumps(dict(cdhash=cdhash, daemon_cdhash=daemon_cdhash, turnip_cdhash=turnip_cdhash, bundle='NativeAdrenoMetal.bundle',
+     executable_bytes=exe.stat().st_size, purpose='owner-built plugin and probe daemon; trusted only through an extra owner trust module'),
+     indent=2) + '\n')
++if DESTINATION.exists():
++    shutil.rmtree(DESTINATION)
++shutil.copytree(OUT, DESTINATION, copy_function=shutil.copyfile)
++staging.cleanup()
+ print('PASS: Adreno plugin bundle and probe daemon built and 4K-signed, CDHashes', cdhash, daemon_cdhash, turnip_cdhash)
+diff --git a/scripts/build-adreno740-accelerator.py b/scripts/build-adreno740-accelerator.py
+index f1f64be..7e5a407 100644
+--- a/scripts/build-adreno740-accelerator.py
++++ b/scripts/build-adreno740-accelerator.py
+@@ -67,7 +67,7 @@ while i < len(args):
+     i += 1
+     if v in ('-MF', '-MJ'):
+         i += 1
+-cmd += ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-unnecessary-virtual-specifier', '-Wno-c99-designator',
++cmd += ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-incompatible-sysroot', '-Wno-unnecessary-virtual-specifier', '-Wno-c99-designator',
+         '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion', '-Wno-overloaded-virtual',
+         '-I', str(ROOT / '.cache/xnu-work/osfmk')]
+ subprocess.run(cmd, cwd=record['directory'], check=True)
+diff --git a/scripts/build-xnu-4k-baseline.sh b/scripts/build-xnu-4k-baseline.sh
+index 8f9d3cf..8133950 100755
+--- a/scripts/build-xnu-4k-baseline.sh
++++ b/scripts/build-xnu-4k-baseline.sh
+@@ -40,14 +40,23 @@ if [ -z "${UNIXNU_PATCH_LIST:-}" ]; then
+ # Remove them first so earlier independent patches retain their idempotent checks.
+ # The same holds for the boot-time GPU addon mount and the staged system apps copy (zzy), which edit the owner Data mount function
+ # inside the systemos patch. Reverse newest first; the loop below re-applies them in name order.
+-for LATE_PATCH in "$ROOT/patches/xnu/zzz-boot-progress.patch" "$ROOT/patches/xnu/zzyb-native-cryptex-os-view.patch" \
+-    "$ROOT/patches/xnu/zzy-staged-system-apps.patch" "$ROOT/patches/xnu/zzy-native-gpu-addon-mount.patch" \
+-    "$ROOT/patches/xnu/zzyc-owner-skip-launch-constraints.patch"; do
++for LATE_PATCH in "$ROOT/patches/xnu/native-owner-trust-module.patch" "$ROOT/patches/xnu/zz-root-stage-data.patch" "$ROOT/patches/xnu/zzz-boot-progress.patch" "$ROOT/patches/xnu/zzy-staged-system-apps.patch" \
++    "$ROOT/patches/xnu/zzy-native-gpu-addon-mount.patch" \
++    "$ROOT/patches/xnu/zzyb-native-cryptex-os-view.patch" "$ROOT/patches/xnu/zzyc-owner-skip-launch-constraints.patch" \
++    "$ROOT/patches/xnu/zz-root-stage-manifest.patch" \
++    "$ROOT/patches/xnu/zz-root-stage-owner-auth.patch" "$ROOT/patches/xnu/zz-root-stage-cache.patch"; do
+   if git -C .cache/xnu-work apply --reverse --check "$LATE_PATCH" >/dev/null 2>&1; then
+     git -C .cache/xnu-work apply --reverse "$LATE_PATCH"
+   fi
+ done
++PATCHES=()
+ for PATCH in "$ROOT"/patches/xnu/*.patch "$ROOT"/kits/XnuPrelink/patches/*.patch; do
++  if [ "$PATCH" != "$ROOT/patches/xnu/native-owner-trust-module.patch" ]; then
++    PATCHES+=("$PATCH")
++  fi
++done
++PATCHES+=("$ROOT/patches/xnu/native-owner-trust-module.patch")
++for PATCH in "${PATCHES[@]}"; do
+   if ! git -C .cache/xnu-work apply --reverse --check "$PATCH" >/dev/null 2>&1; then
+     git -C .cache/xnu-work apply --check "$PATCH"
+     git -C .cache/xnu-work apply "$PATCH"
+@@ -357,8 +366,10 @@ fi
+ SHENG_PMGR_STAMP=$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.sheng-pmgr-mode
+ if [ "$(cat "$SHENG_PMGR_STAMP" 2>/dev/null || echo 0)" != "$SHENG_PMGR" ]; then
+   rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o"
++  rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSKext.cpo"
+   printf '%s\n' "$SHENG_PMGR" > "$SHENG_PMGR_STAMP"
+ fi
++EXTRA_MAKE_ARGS+=("OSKext.cpo_CFLAGS_ADD=-DXNU_SHENG_PMGR=$SHENG_PMGR")
+ EXTRA_MAKE_ARGS+=("bsd_init.o_CFLAGS_ADD=-DXNU_SHENG_PMGR=$SHENG_PMGR -DXNU_VERIFIED_ROOT_PROBE=$OWNER_ROOT_PROBE -DXNU_OWNER_ROOT_AUDIT=$OWNER_ROOT_AUDIT -DXNU_OWNER_ROOT_TRUST=$OWNER_ROOT_TRUST -DXNU_ADRENO_FIRMWARE_PROBE=$ADRENO_FIRMWARE_PROBE -DXNU_ADRENO_PM4_PROBE=$ADRENO_PM4_PROBE -DXNU_SMMU4K_PROBE=$SMMU4K_PROBE -DXNU_CONSTANT_UPLOADS_PROBE=$CONSTANT_UPLOADS_PROBE -DXNU_NATIVE_LEGACY_DISPLAY=${XNU_NATIVE_LEGACY_DISPLAY:-0} -DXNU_NATIVE_OFFLINE_GPU=$NATIVE_OFFLINE_GPU")
+ NATIVE_MOBILE_DISPLAY=${XNU_NATIVE_MOBILE_DISPLAY:-0}
+ if [ "$NATIVE_MOBILE_DISPLAY" != 0 ] && [ "$NATIVE_MOBILE_DISPLAY" != 1 ]; then
+@@ -381,13 +392,14 @@ if [ "$(cat "$OWNER_ROOT_STAMP" 2>/dev/null || echo 0:0:0:0:0:0)" != "$OWNER_ROO
+   rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o"
+   printf '%s\n' "$OWNER_ROOT_PROBE:$OWNER_ROOT_AUDIT:$OWNER_ROOT_TRUST:$ADRENO_FIRMWARE_PROBE:$ADRENO_PM4_PROBE:$SMMU4K_PROBE:$CONSTANT_UPLOADS_PROBE:$NATIVE_LEGACY_DISPLAY:$NATIVE_OFFLINE_GPU" > "$OWNER_ROOT_STAMP"
+ fi
++ROOT_STAGE_CACHE=${XNU_ROOT_STAGE_CACHE:-0}
+ OWNER_CACHE_MOUNT=${XNU_OWNER_CACHE_MOUNT:-0}
+ if [ "$OWNER_CACHE_MOUNT" != 0 ] && [ "$OWNER_CACHE_MOUNT" != 1 ]; then
+   echo 'XNU_OWNER_CACHE_MOUNT must be 0 or 1' >&2
+   exit 1
+ fi
+-if [ "$OWNER_CACHE_MOUNT" = 1 ] && [ "$OWNER_ROOT_TRUST" != 1 ]; then
+-  echo 'The offline SystemOS mount requires real independent owner root enforcement' >&2
++if [ "$OWNER_CACHE_MOUNT" = 1 ] && [ "$OWNER_ROOT_TRUST" != 1 ] && [ "$ROOT_STAGE_CACHE" != 1 ]; then
++  echo 'SystemOS mounting requires an owner-verified or RootStage root provider' >&2
+   exit 1
+ fi
+ OWNER_CACHE_STARTUP=${XNU_OWNER_CACHE_STARTUP:-0}
+@@ -408,7 +420,7 @@ if [ "$OWNER_BOOT_MANIFEST" = 1 ] && [ "$OWNER_CACHE_STARTUP" != 1 ]; then
+   echo 'Owner boot metadata requires real authenticated owner root/cache startup' >&2
+   exit 1
+ fi
+-EXTRA_MAKE_ARGS+=("IOKitBSDInit.cpo_CFLAGS_ADD=-DXNU_OWNER_BOOT_MANIFEST=$OWNER_BOOT_MANIFEST")
++EXTRA_MAKE_ARGS+=("IOKitBSDInit.cpo_CFLAGS_ADD=-DXNU_OWNER_BOOT_MANIFEST=$OWNER_BOOT_MANIFEST -DXNU_ROOT_STAGE_CACHE=$ROOT_STAGE_CACHE")
+ OWNER_MANIFEST_STAMP=$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.owner-boot-manifest-mode
+ if [ "$(cat "$OWNER_MANIFEST_STAMP" 2>/dev/null || echo 0)" != "$OWNER_BOOT_MANIFEST" ]; then
+   rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOKitBSDInit.cpo"
+@@ -504,11 +516,15 @@ if [ "$(cat "$NATIVE_AIR_STAMP" 2>/dev/null || echo 0)" != "$NATIVE_AIR_INIT" ];
+   rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_exec.o"
+   printf '%s\n' "$NATIVE_AIR_INIT" > "$NATIVE_AIR_STAMP"
+ fi
+-EXTRA_MAKE_ARGS+=("kern_exec.o_CFLAGS_ADD=-DXNU_NATIVE_AIR_INIT=$NATIVE_AIR_INIT -DXNU_OWNER_CACHE_MOUNT=$OWNER_CACHE_MOUNT -DXNU_OWNER_CACHE_STARTUP=$OWNER_CACHE_STARTUP -DXNU_OWNER_BOOT_MANIFEST=$OWNER_BOOT_MANIFEST -DXNU_OWNER_DATA_MOUNT=$OWNER_DATA_MOUNT -DXNU_NATIVE_RAM_BLOCK=$NATIVE_RAM_BLOCK -DXNU_OWNER_CRYPTEX_FILES=$OWNER_CRYPTEX_FILES -DXNU_OWNER_UNION_SYSTEMOS=$OWNER_UNION_SYSTEMOS -include $OWNER_DATA_HEADER")
++EXTRA_MAKE_ARGS+=("pe_bootargs.o_CFLAGS_ADD=-DXNU_ROOT_STAGE_CACHE=$ROOT_STAGE_CACHE")
++EXTRA_MAKE_ARGS+=("kern_exit.o_CFLAGS_ADD=-DXNU_ROOT_STAGE_CACHE=$ROOT_STAGE_CACHE")
++EXTRA_MAKE_ARGS+=("kern_exec.o_CFLAGS_ADD=-DXNU_NATIVE_AIR_INIT=$NATIVE_AIR_INIT -DXNU_OWNER_CACHE_MOUNT=$OWNER_CACHE_MOUNT -DXNU_ROOT_STAGE_CACHE=$ROOT_STAGE_CACHE -DXNU_OWNER_CACHE_STARTUP=$OWNER_CACHE_STARTUP -DXNU_OWNER_BOOT_MANIFEST=$OWNER_BOOT_MANIFEST -DXNU_OWNER_DATA_MOUNT=$OWNER_DATA_MOUNT -DXNU_NATIVE_RAM_BLOCK=$NATIVE_RAM_BLOCK -DXNU_OWNER_CRYPTEX_FILES=$OWNER_CRYPTEX_FILES -DXNU_OWNER_UNION_SYSTEMOS=$OWNER_UNION_SYSTEMOS -include $OWNER_DATA_HEADER")
+ OWNER_CACHE_STAMP=$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.owner-cache-mount-mode
+-if [ "$(cat "$OWNER_CACHE_STAMP" 2>/dev/null || echo 0:0)" != "$OWNER_CACHE_MOUNT:$OWNER_CACHE_STARTUP" ]; then
+-  rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_exec.o"
+-  printf '%s\n' "$OWNER_CACHE_MOUNT:$OWNER_CACHE_STARTUP" > "$OWNER_CACHE_STAMP"
++if [ "$(cat "$OWNER_CACHE_STAMP" 2>/dev/null || echo 0:0)" != "$OWNER_CACHE_MOUNT:$OWNER_CACHE_STARTUP:$ROOT_STAGE_CACHE" ]; then
++  rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_exec.o" \
++    "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_exit.o" \
++    "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/pe_bootargs.o"
++  printf '%s\n' "$OWNER_CACHE_MOUNT:$OWNER_CACHE_STARTUP:$ROOT_STAGE_CACHE" > "$OWNER_CACHE_STAMP"
+ fi
+ OWNER_CACHE_CARRIER=${XNU_OWNER_CACHE_CARRIER:-0}
+ OWNER_CACHE_CARRIER_WRONG_UUID=${XNU_OWNER_CACHE_CARRIER_WRONG_UUID:-0}
+@@ -565,9 +581,11 @@ if [ "$NATIVE_ARCH_TIMER" = 1 ] && [ "${XNU_ARMCPU:-0}" != 1 ]; then
+   exit 1
+ fi
+ EXTRA_MAKE_ARGS+=("start.o_SFLAGS_ADD=-DXNU_NATIVE_ARCH_TIMER=$NATIVE_ARCH_TIMER")
++EXTRA_MAKE_ARGS+=("machine_routines.o_CFLAGS_ADD=-DXNU_NATIVE_ARCH_TIMER=$NATIVE_ARCH_TIMER")
+ NATIVE_TIMER_STAMP=$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.native-arch-timer-mode
+ if [ "$(cat "$NATIVE_TIMER_STAMP" 2>/dev/null || echo 0)" != "$NATIVE_ARCH_TIMER" ]; then
+   rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/start.o"
++  rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/machine_routines.o"
+   printf '%s\n' "$NATIVE_ARCH_TIMER" > "$NATIVE_TIMER_STAMP"
+ fi
+ NATIVE_PAN=${XNU_NATIVE_PAN:-0}
+diff --git a/scripts/check-native-metal-frontend-host.py b/scripts/check-native-metal-frontend-host.py
+index 80e159a..3d6e75e 100644
+--- a/scripts/check-native-metal-frontend-host.py
++++ b/scripts/check-native-metal-frontend-host.py
+@@ -91,6 +91,16 @@ run = subprocess.run([str(telemetry), loader, str(cache)], capture_output=True,
+ if run.returncode or not any(l.startswith('PASS') for l in run.stdout.splitlines()):
+     sys.exit('per-buffer telemetry failed; see %s' % (OUT / 'telemetry_host.log'))
+ print([l for l in run.stdout.splitlines() if l.startswith('PASS')][0])
++# Single-sample presentation preserves both resolve and loaded source contents.
++single = OUT / 'single_sample_host'
++subprocess.run(['xcrun', 'clang++', *flags, KIT / 'NativeBridgeMetalFrontend.mm', KIT / 'bridge/single_sample_host.mm',
++                ROOT / 'build/native-metal-bridge/host/libnative_metal_bridge.a', '-framework', 'Foundation', '-framework', 'Metal',
++                '-framework', 'IOSurface', '-framework', 'CoreFoundation', '-o', single], check=True)
++run = subprocess.run([str(single), loader, str(cache)], capture_output=True, text=True, timeout=60)
++(OUT / 'single_sample_host.log').write_text(run.stdout + run.stderr)
++if run.returncode or not any(l.startswith('PASS') for l in run.stdout.splitlines()):
++    sys.exit('single-sample resolve failed; see %s' % (OUT / 'single_sample_host.log'))
++print([l for l in run.stdout.splitlines() if l.startswith('PASS')][0])
+ # Render descriptors must consume binaryArchives and the strict-miss option. Use separate
+ # processes and initially empty caches to keep a producer's memo/disk cache out of the consumer.
+ archive_test = OUT / 'archive_host'
+diff --git a/scripts/check-smmu4k-live.py b/scripts/check-smmu4k-live.py
+index d06c9fd..523a90d 100644
+--- a/scripts/check-smmu4k-live.py
++++ b/scripts/check-smmu4k-live.py
+@@ -45,7 +45,7 @@ counts = re.search(r'(\d+) native4K lower/upper mapping profiles, (\d+) I/O/cach
+ if not counts or int(counts[1]) != 3264:
+     raise SystemExit('Expected independent profile coverage absent')
+ pairs = re.search(r'(\d+) dual-region native4K profiles and (\d+) dual-region failure/alias/isolation controls', host.stdout)
+-if not pairs or tuple(map(int,pairs.groups())) != (1632,342):
++if not pairs or tuple(map(int,pairs.groups())) != (1632,343):
+     raise SystemExit('Expected dual-region coverage absent')
+ batches = re.search(r'(\d+) batched scattered-page map/unmap transactions', host.stdout)
+ if not batches or int(batches[1]) != 185:
+diff --git a/scripts/check-turnip-darwin-host.py b/scripts/check-turnip-darwin-host.py
+index 57d1532..ca962dd 100644
+--- a/scripts/check-turnip-darwin-host.py
++++ b/scripts/check-turnip-darwin-host.py
+@@ -10,6 +10,7 @@ import subprocess
+ import sys
+ import tempfile
+ 
++os.environ['SDKROOT'] = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
+ ROOT = Path(__file__).resolve().parents[1]
+ kit = ROOT / 'drivers/Adreno740'
+ sim = kit / 'tests/hostsim'
+@@ -51,7 +52,7 @@ shim = out / 'libhostiokit.dylib'
+ subprocess.run(['xcrun', 'clang++', '-dynamiclib', '-o', shim, service, shim_obj, *core, *objects,
+                 '-framework', 'IOKit', '-framework', 'CoreFoundation'], check=True)
+ smoke = out / 'vulkan_smoke'
+-subprocess.run(['xcrun', 'clang', '-std=c11', '-O1', '-I', '/opt/homebrew/include', sim / 'vulkan_smoke.c', '-o', smoke,
++subprocess.run(['xcrun', 'clang', '-std=c11', '-O1', '-I', ROOT / '.cache/mesa-work/include', sim / 'vulkan_smoke.c', '-o', smoke,
+                 '-Wl,-rpath,' + str(out)], check=True)
+ 
+ plugin_smoke = out / 'plugin_smoke'
+@@ -59,6 +60,26 @@ subprocess.run([sys.executable, ROOT / 'scripts/gen-turnip-smoke-shaders.py'], c
+ subprocess.run(['xcrun', 'clang++', '-std=c++17', '-O1', '-I', ROOT / 'drivers/AdrenoMetal', '-I', ROOT / '.cache/mesa-work/include',
+                 '-I', ROOT / 'build/turnip-smoke',
+                 sim / 'plugin_smoke.cpp', '-o', plugin_smoke], check=True)
++# Ad-hoc signatures are rejected on this host (AMFI: unsuitable CT policy 0, then SIGKILL). A CoreTrust
++# identity plus the dyld entitlement is what lets the recorder load the IOKit shim; without the shim,
++# vkEnumeratePhysicalDevices succeeds with no device and the sequence stops at result -5.
++listed = subprocess.run(['security', 'find-identity', '-p', 'codesigning', '-v'], capture_output=True, text=True)
++identity = next((line.split('"', 2)[1] for line in listed.stdout.splitlines() if '"' in line), '-')
++entitlements = out / 'host-recorder.entitlements'
++entitlements.write_text('''<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0"><dict>
++  <key>com.apple.security.cs.allow-dyld-environment-variables</key><true/>
++  <key>com.apple.security.cs.disable-library-validation</key><true/>
++  <key>com.apple.security.get-task-allow</key><true/>
++</dict></plist>
++''')
++for executable in (smoke, plugin_smoke):
++    subprocess.run(['codesign', '--force', '--sign', identity, '--entitlements', str(entitlements), executable], check=True)
++subprocess.run(['codesign', '--force', '--sign', identity, shim], check=True)
++if '--build-only' in sys.argv:
++    print('Built Turnip host command recorder')
++    sys.exit(0)
+ env = dict(os.environ, DYLD_INSERT_LIBRARIES=str(shim), MESA_LOG='')
+ env.pop('TU_DARWIN_SERVICE', None)   # the default is the production transport: accelerator service, open type 0x4147, tunnel through one admitted selector
+ result = subprocess.run([str(smoke), str(library)], env=env, capture_output=True, text=True, timeout=300)
+diff --git a/scripts/gen-turnip-replay.py b/scripts/gen-turnip-replay.py
+index 664915c..4b0beb8 100644
+--- a/scripts/gen-turnip-replay.py
++++ b/scripts/gen-turnip-replay.py
+@@ -21,7 +21,7 @@ HEADER = ROOT / 'build/turnip-smoke/TurnipReplay.h'
+ RD_GPUADDR, RD_BUFFER_CONTENTS, RD_CMDSTREAM_ADDR = 3, 12, 6
+ 
+ if not (HOST / 'plugin_smoke').exists():
+-    subprocess.run([sys.executable, ROOT / 'scripts/check-turnip-darwin-host.py'], check=True)
++    subprocess.run([sys.executable, ROOT / 'scripts/check-turnip-darwin-host.py', '--build-only'], check=True)
+ shutil.rmtree(OUT, ignore_errors=True)
+ OUT.mkdir(parents=True)
+ env = dict(os.environ, DYLD_INSERT_LIBRARIES=str(HOST / 'libhostiokit.dylib'), MESA_LOG='', TU_DEBUG='nocb', FD_RD_DUMP='enable', HOSTSIM_PAGE_SIZE='4096',
+diff --git a/scripts/make-data-seed.py b/scripts/make-data-seed.py
+index eeaf3cb..24360c0 100644
+--- a/scripts/make-data-seed.py
++++ b/scripts/make-data-seed.py
+@@ -50,9 +50,8 @@ def main():
+         raw = work / 'seed.cdr'
+         subprocess.run(['hdiutil', 'create', '-size', '32m', '-layout', 'NONE', '-fs', 'APFS',
+                         '-volname', 'Data', '-type', 'UDTO', raw], check=True)
+-        mount = work / 'mount'
+-        mount.mkdir()
+-        attached = plistlib.loads(subprocess.check_output(['hdiutil', 'attach', '-nobrowse', '-owners', 'off',
++        mount = Path('/Volumes') / ('UniXNUData-' + work.name)
++        attached = plistlib.loads(subprocess.check_output(['hdiutil', 'attach', '-imagekey', 'diskimage-class=CRawDiskImage', '-nobrowse', '-owners', 'off',
+                                                            '-mountpoint', mount, '-plist', raw]))
+         device = attached['system-entities'][0]['dev-entry']
+         try:
+diff --git a/scripts/prepare-owner-data-fixture.py b/scripts/prepare-owner-data-fixture.py
+index a9dda5d..1b6a715 100644
+--- a/scripts/prepare-owner-data-fixture.py
++++ b/scripts/prepare-owner-data-fixture.py
+@@ -13,16 +13,18 @@ import subprocess
+ ROOT = Path(__file__).resolve().parents[1]
+ parser = argparse.ArgumentParser(description=__doc__)
+ parser.add_argument('--output', type=Path, default=ROOT / 'build/owner-data-fixture')
++parser.add_argument('--source', type=Path, default=ROOT / '.cache/firmware/target-volumes/os-mount')
++parser.add_argument('--size-mib', type=int, default=32)
+ args = parser.parse_args()
+ fixture = args.output.resolve()
+-image = fixture / 'owner-data-32.cdr'
++image = fixture / f'owner-data-{args.size_mib}.cdr'
+ if image.exists():
+     raise SystemExit('Refuse to overwrite an existing Data seed')
+-source = ROOT / '.cache/firmware/target-volumes/os-mount'
++source = args.source.resolve()
+ if hashlib.sha256((source / 'sbin/launchd').read_bytes()).hexdigest() != '8cec9a3c44a443b08e977ccc5d577850316ad428c575dc01f09b018dbd5b6a25':
+     raise SystemExit('Require the unchanged supplied original OS mount')
+ fixture.mkdir(parents=True, exist_ok=True)
+-subprocess.run(['hdiutil', 'create', '-size', '32m', '-layout', 'NONE', '-fs', 'APFS',
++subprocess.run(['hdiutil', 'create', '-size', f'{args.size_mib}m', '-layout', 'NONE', '-fs', 'APFS',
+                 '-volname', 'OwnerData', '-type', 'UDTO', str(image)], check=True)
+ target = fixture / 'mount'
+ target.mkdir(exist_ok=True)
+@@ -53,13 +55,19 @@ try:
+                 shutil.copy2(src, dst)
+                 count += 1
+                 total += src.stat().st_size
+-    for name in ('keybags', 'mobile/tmp', 'tmp', 'run'):
++    for name in ('keybags', 'keybags/backup', 'mobile/tmp', 'tmp', 'run',
++                 'db/dslocal/nodes/Default/users', 'db/dslocal/nodes/Default/groups',
++                 'db/dslocal/nodes/Default/config', 'containers/Data/System',
++                 'containers/Data/Application', 'containers/Shared/SystemGroup', 'PersonaVolumes',
++                 'preboot', 'root', 'Library', 'mobile/Library/Preferences',
++                 'mobile/Library/Caches', 'mobile/Library/Logs', 'mobile/Containers',
++                 'mobile/Documents', 'mobile/Media'):
+         (target / name).mkdir(parents=True, exist_ok=True)
+     os.chmod(target / 'tmp', 0o1777)
+ finally:
+     subprocess.run(['hdiutil', 'detach', device], check=True)
+ data = image.read_bytes()
+-if len(data) != 32 * 1024**2 or data[32:36] != b'NXSB':
++if len(data) != args.size_mib * 1024**2 or data[32:36] != b'NXSB':
+     raise SystemExit('Host formatting did not produce the requested raw APFS container')
+ report = dict(volume_uuid=volume_uuid, bytes=len(data), sha256=hashlib.sha256(data).hexdigest(), source_regular_files=count,
+               source_regular_bytes=total, guest_mutable=True, initial_seed_signature_verified=False,
+diff --git a/scripts/seed-data-skip-setup.py b/scripts/seed-data-skip-setup.py
+index c28b6a6..ddabe32 100755
+--- a/scripts/seed-data-skip-setup.py
++++ b/scripts/seed-data-skip-setup.py
+@@ -19,7 +19,7 @@ the first boot (the progress bar under the Apple logo).
+ build-os-root.py does): a board without input would otherwise turn its display off about 30 seconds after SpringBoard starts
+ and put the system to sleep.
+ """
+-import hashlib, json, os, plistlib, subprocess, sys, tempfile
++import hashlib, json, os, plistlib, shutil, subprocess, sys, tempfile
+ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+@@ -51,7 +51,8 @@ def main():
+     if output.exists():
+         sys.exit('Refuse to overwrite ' + str(output))
+     blob = base.read_bytes()
+-    logical, extents = packed_ramdisk.regions(blob)
++    raw_mode = blob[32:36] == b'NXSB'
++    logical, extents = (len(blob), [(0, blob)]) if raw_mode else packed_ramdisk.regions(blob)
+     with tempfile.TemporaryDirectory(prefix='data-seed-', dir=str(ROOT / 'build')) as td:
+         raw = Path(td) / 'seed.raw'
+         with raw.open('wb') as f:
+@@ -94,8 +95,12 @@ def main():
+             subprocess.run(['hdiutil', 'detach', device], check=True)
+         if raw.read_bytes()[32:36] != b'NXSB':
+             sys.exit('The edited image is no APFS container any more')
+-        metadata = packed_ramdisk.pack(raw, output)
+-    report = dict(base_sha256=packed_ramdisk.inspect(base)[0]['sha256'], output=metadata,
++        if raw_mode:
++            shutil.copyfile(raw, output)
++            metadata = dict(format='apfs', bytes=output.stat().st_size, sha256=hashlib.sha256(output.read_bytes()).hexdigest())
++        else:
++            metadata = packed_ramdisk.pack(raw, output)
++    report = dict(base_sha256=hashlib.sha256(blob).hexdigest() if raw_mode else packed_ramdisk.inspect(base)[0]['sha256'], output=metadata,
+                   preferences=['com.apple.migration', 'com.apple.springboard', 'com.apple.purplebuddy',
+                                'com.apple.purplebuddy.notbackedup', 'com.apple.managedconfiguration.notbackedup'],
+                   no_auto_dim=no_auto_dim, build=BUILD, source='github.com/dipa-studio/ios-sweet tools/sweet-root-tweaks.py')
+diff --git a/package/UniXNUPkg/Include/Protocol/RootStage.h b/package/UniXNUPkg/Include/Protocol/RootStage.h
+new file mode 100644
+index 0000000..b68c368
+--- /dev/null
++++ b/package/UniXNUPkg/Include/Protocol/RootStage.h
+@@ -0,0 +1,46 @@
++#ifndef UNIXNU_ROOT_STAGE_H
++#define UNIXNU_ROOT_STAGE_H
++
++#define ROOT_STAGE_MAGIC 0x31544f4f52584e55ULL
++#define ROOT_STAGE_CHUNK 0x10000000ULL
++#define ROOT_STAGE_EXTENTS 64
++#define ROOT_STAGE_GUID {0x7db6a499,0x1639,0x46e7,{0xb2,0xca,0x28,0x5b,0x91,0xd0,0x6f,0x21}}
++#define ROOT_STAGE_FAULT_GUID {0x1d7d3ce9,0x52a6,0x49c1,{0xb8,0x6e,0x35,0xb6,0x82,0x72,0x98,0xa4}}
++#define ROOT_STAGE_SERVICE_GUID {0x773d7f84,0x6185,0x4b98,{0xa3,0x16,0xec,0xb1,0xd8,0x2f,0x50,0x69}}
++#define ROOT_STAGE_SERVICE_MAGIC 0x3156534255535452ULL
++
++// Resident transport hooks run after loader allocations and before firmware
++// services resume. The transport retains its controller and descriptors.
++typedef struct {
++  unsigned long long Magic;
++  unsigned long long Enter;
++  unsigned long long Resume;
++} ROOT_STAGE_SERVICE;
++
++typedef struct {
++  unsigned long long Address;
++  unsigned long long Bytes;
++} ROOT_STAGE_EXTENT;
++
++typedef struct {
++  unsigned long long Bytes;
++  unsigned long long Received;
++  unsigned long long Count;
++  char Identity[33];
++  ROOT_STAGE_EXTENT Extents[ROOT_STAGE_EXTENTS];
++} ROOT_STAGE_DISK;
++
++typedef struct {
++  unsigned long long Magic;
++  unsigned long long Version;
++  unsigned long long KernelBase;
++  unsigned long long KernelBytes;
++  unsigned long long DiskCount;
++  unsigned long long ReturnStub;
++  unsigned long long WaitForHost;
++  unsigned long long ReturnTest;
++  unsigned long long ReturnCount;
++  ROOT_STAGE_DISK Disks[3];
++} ROOT_STAGE_TABLE;
++
++#endif
+diff --git a/patches/xnu/early-video-console.patch b/patches/xnu/early-video-console.patch
+new file mode 100644
+index 0000000..3d5b73e
+--- /dev/null
++++ b/patches/xnu/early-video-console.patch
+@@ -0,0 +1,16 @@
++--- a/pexpert/arm/pe_init.c
+++++ b/pexpert/arm/pe_init.c
++@@ -539,6 +539,13 @@
++ 	} else {
++ 		PE_initialize_console(&PE_state.video, kPETextMode);
++ 	}
+++
+++	unsigned int early_console = 0;
+++	if (PE_parse_boot_argn("early_console", &early_console, sizeof(early_console)) && early_console) {
+++		PE_initialize_console(NULL, kPETextMode);
+++		PE_initialize_console(NULL, kPEAcquireScreen);
+++		kprintf("Early video console acquired\n");
+++	}
++ }
++ 
++ int
+diff --git a/patches/xnu/native-init-exec-diagnostic.patch b/patches/xnu/native-init-exec-diagnostic.patch
+new file mode 100644
+index 0000000..761e6d0
+--- /dev/null
++++ b/patches/xnu/native-init-exec-diagnostic.patch
+@@ -0,0 +1,83 @@
++--- a/bsd/kern/kern_exec.c
+++++ b/bsd/kern/kern_exec.c
++@@ -1365,6 +1365,16 @@
++ 			}
++ 		}
++ 
+++		if (proc_getpid(p) == 1) {
+++			extern char native_init_load_failure[192];
+++			char description[384];
+++			snprintf(description, sizeof(description),
+++			    "init load_machfile result=%d errno=%d cpu=%x subtype=%x %s",
+++			    lret, error, mach_header->cputype, mach_header->cpusubtype,
+++			    native_init_load_failure);
+++			os_reason_set_description_data(exec_failure_reason,
+++			    EXIT_REASON_USER_DESC, description, strlen(description) + 1);
+++		}
++ 		exec_failure_reason->osr_flags |= OS_REASON_FLAG_CONSISTENT_FAILURE;
++ 
++ 		goto badtoolate;
++--- a/bsd/kern/mach_loader.c
+++++ b/bsd/kern/mach_loader.c
++@@ -1528,6 +1528,10 @@
++ 		ret = LOAD_BADMACHO_UPX;
++ 	}
++ 
+++	if (ret != LOAD_SUCCESS) {
+++		printf("Mach-O parse failed: depth=%d result=%d platform=%u csflags=%x\n",
+++		    depth, ret, result->ip_platform, result->csflags);
+++	}
++ 	kfree_data(addr, alloc_size);
++ 
++ 	return ret;
++@@ -3751,6 +3755,8 @@
++  * This routine has its own, separate, understanding of the FAT file format,
++  * which is terrifically unfortunate.
++  */
+++char native_init_load_failure[192];
+++
++ static
++ load_return_t
++ get_macho_vnode(
++@@ -3802,6 +3808,10 @@
++ 
++ 	/* check for regular file */
++ 	if (vp->v_type != VREG) {
+++		if (proc_getpid(p) == 1) {
+++			snprintf(native_init_load_failure, sizeof(native_init_load_failure),
+++			    "dyld %s type=%d", path, vp->v_type);
+++		}
++ 		error = LOAD_PROTECT;
++ 		goto bad1;
++ 	}
++@@ -3814,18 +3824,30 @@
++ 
++ 	/* Check mount point */
++ 	if (vp->v_mount->mnt_flag & MNT_NOEXEC) {
+++		if (proc_getpid(p) == 1) {
+++			snprintf(native_init_load_failure, sizeof(native_init_load_failure),
+++			    "dyld %s mount flags=%x", path, vp->v_mount->mnt_flag);
+++		}
++ 		error = LOAD_PROTECT;
++ 		goto bad1;
++ 	}
++ 
++ 	/* check access */
++ 	if ((error = vnode_authorize(vp, NULL, KAUTH_VNODE_EXECUTE | KAUTH_VNODE_READ_DATA, ctx)) != 0) {
+++		if (proc_getpid(p) == 1) {
+++			snprintf(native_init_load_failure, sizeof(native_init_load_failure),
+++			    "dyld %s authorize errno=%d", path, error);
+++		}
++ 		error = LOAD_PROTECT;
++ 		goto bad1;
++ 	}
++ 
++ 	/* try to open it */
++ 	if ((error = VNOP_OPEN(vp, FREAD, ctx)) != 0) {
+++		if (proc_getpid(p) == 1) {
+++			snprintf(native_init_load_failure, sizeof(native_init_load_failure),
+++			    "dyld %s open errno=%d", path, error);
+++		}
++ 		error = LOAD_PROTECT;
++ 		goto bad1;
++ 	}
+diff --git a/patches/xnu/native-init-policy-diagnostic.patch b/patches/xnu/native-init-policy-diagnostic.patch
+new file mode 100644
+index 0000000..6a2f5db
+--- /dev/null
++++ b/patches/xnu/native-init-policy-diagnostic.patch
+@@ -0,0 +1,63 @@
++--- a/security/mac_vfs.c
+++++ b/security/mac_vfs.c
++@@ -798,6 +798,8 @@
++ 	return error;
++ }
++
+++char native_init_mac_failure[128];
+++
++ void
++ mac_cred_label_update_execve(vfs_context_t ctx, kauth_cred_t new, struct vnode *vp, off_t offset,
++     struct vnode *scriptvp, struct label *scriptvnodelabel, struct label *execl, u_int *csflags,
++@@ -845,9 +847,13 @@
++ 			size_t spawnattrlen = 0;
++ 			void *spawnattr = exec_spawnattr_getmacpolicyinfo(macextensions, mpc->mpc_name, &spawnattrlen);
++
++-			error = mac_error_select(hook(cred, new, vfs_context_proc(ctx), vp, offset, scriptvp,
++-			    mac_vnode_label(vp), scriptvnodelabel, execl, csflags, spawnattr, spawnattrlen, disjoint),
++-			    error);
+++			int hook_error = hook(cred, new, vfs_context_proc(ctx), vp, offset, scriptvp,
+++			    mac_vnode_label(vp), scriptvnodelabel, execl, csflags, spawnattr, spawnattrlen, disjoint);
+++			if (hook_error && proc_getpid(vfs_context_proc(ctx)) == 1) {
+++				snprintf(native_init_mac_failure, sizeof(native_init_mac_failure),
+++				    "policy=%s errno=%d csflags=%x", mpc->mpc_name, hook_error, *csflags);
+++			}
+++			error = mac_error_select(hook_error, error);
++ 		}
++ 		if (mac_policy_list_conditional_busy() != 0) {
++ 			for (; i <= mac_policy_list.maxindex; i++) {
++@@ -864,9 +870,13 @@
++ 				size_t spawnattrlen = 0;
++ 				void *spawnattr = exec_spawnattr_getmacpolicyinfo(macextensions, mpc->mpc_name, &spawnattrlen);
++
++-				error = mac_error_select(hook(cred, new, vfs_context_proc(ctx), vp, offset, scriptvp,
++-				    mac_vnode_label(vp), scriptvnodelabel, execl, csflags, spawnattr, spawnattrlen, disjoint),
++-				    error);
+++				int hook_error = hook(cred, new, vfs_context_proc(ctx), vp, offset, scriptvp,
+++				    mac_vnode_label(vp), scriptvnodelabel, execl, csflags, spawnattr, spawnattrlen, disjoint);
+++				if (hook_error && proc_getpid(vfs_context_proc(ctx)) == 1) {
+++					snprintf(native_init_mac_failure, sizeof(native_init_mac_failure),
+++					    "policy=%s errno=%d csflags=%x", mpc->mpc_name, hook_error, *csflags);
+++				}
+++				error = mac_error_select(hook_error, error);
++ 			}
++ 			mac_policy_list_unbusy();
++ 		}
++--- a/bsd/kern/kern_exec.c
+++++ b/bsd/kern/kern_exec.c
++@@ -8553,6 +8553,15 @@
++ 		KERNEL_DEBUG_CONSTANT(BSDDBG_CODE(DBG_BSD_PROC, BSD_PROC_EXITREASON_CREATE) | DBG_FUNC_NONE,
++ 		    proc_getpid(p), OS_REASON_EXEC, EXEC_EXIT_REASON_SECURITY_POLICY, 0, 0);
++ 		signature_failure_reason = os_reason_create(OS_REASON_EXEC, EXEC_EXIT_REASON_SECURITY_POLICY);
+++		if (proc_getpid(p) == 1) {
+++			extern char native_init_mac_failure[128];
+++			char description[256];
+++			snprintf(description, sizeof(description),
+++			    "init MAC label errno=%d csflags=%x %s",
+++			    imgp->ip_mac_return, imgp->ip_csflags, native_init_mac_failure);
+++			os_reason_set_description_data(signature_failure_reason,
+++			    EXIT_REASON_USER_DESC, description, strlen(description) + 1);
+++		}
++ 		error = imgp->ip_mac_return;
++ 		unexpected_failure = TRUE;
++ 		goto done;
+diff --git a/patches/xnu/native-owner-trust-module.patch b/patches/xnu/native-owner-trust-module.patch
+new file mode 100644
+index 0000000..938e0bd
+--- /dev/null
++++ b/patches/xnu/native-owner-trust-module.patch
+@@ -0,0 +1,32 @@
++--- a/bsd/kern/kern_trustcache.c
+++++ b/bsd/kern/kern_trustcache.c
++@@ -493,6 +493,29 @@
++ 	trust_cache_runtime_ready = true;
++ }
++ 
+++
+++#ifdef BCM2837
+++/* Board-owned binaries use the runtime's engineering-module policy. */
+++kern_return_t
+++native_load_owner_trust_module(const uint8_t *module, size_t bytes)
+++{
+++    if (!module || !bytes || !trust_cache_runtime_ready || !trust_cache_rt) return KERN_FAILURE;
+++    if (!trust_cache_rt->allowEngineeringTC) return KERN_DENIED;
+++    TrustCache_t *cache = kalloc_type(TrustCache_t, Z_WAITOK_ZERO);
+++    uint8_t *payload = kalloc_data(bytes, Z_WAITOK);
+++    memcpy(payload, module, bytes);
+++    lck_rw_lock_exclusive(&trust_cache_rt_lock);
+++    TCReturn_t result = amfi->TrustCache.loadModule(trust_cache_rt, kTCTypeEngineering,
+++        cache, (uintptr_t)payload, bytes);
+++    lck_rw_unlock_exclusive(&trust_cache_rt_lock);
+++    printf("Native owner trust module: %u/%u/%u\n", result.component, result.error, result.uniqueError);
+++    if (result.error == kTCReturnSuccess) return KERN_SUCCESS;
+++    kfree_data(payload, bytes);
+++    kfree_type(TrustCache_t, cache);
+++    return result.error == kTCReturnDuplicate ? KERN_ALREADY_IN_SET : KERN_FAILURE;
+++}
+++#endif
+++
++ static kern_return_t
++ xnu_load_trust_cache(
++ 	TCType_t type,
+diff --git a/patches/xnu/native-resident-return.patch b/patches/xnu/native-resident-return.patch
+new file mode 100644
+index 0000000..bd3b5c2
+--- /dev/null
++++ b/patches/xnu/native-resident-return.patch
+@@ -0,0 +1,13 @@
++--- a/osfmk/arm64/machine_routines.c
+++++ b/osfmk/arm64/machine_routines.c
++@@ -800,6 +800,10 @@
++ void
++ halt_all_cpus(boolean_t reboot)
++ {
+++	extern void native_resident_return(void) __attribute__((weak_import));
+++	if (reboot && &native_resident_return) {
+++		native_resident_return();
+++	}
++ 	if (reboot) {
++ 		printf("MACH Reboot\n");
++ 		PEHaltRestart(kPERestartCPU);
+diff --git a/patches/xnu/native-root-block-init.patch b/patches/xnu/native-root-block-init.patch
+new file mode 100644
+index 0000000..7161b4f
+--- /dev/null
++++ b/patches/xnu/native-root-block-init.patch
+@@ -0,0 +1,28 @@
++--- a/iokit/bsddev/IOKitBSDInit.cpp
+++++ b/iokit/bsddev/IOKitBSDInit.cpp
++@@ -110,7 +110,14 @@
++ kern_return_t
++ IOKitBSDInit( void )
++ {
++ 	IOService::publishResource("IOBSD");
+++
+++	// Publish RAM storage after platform power management and BSD resources.
+++	extern void native_root_block_start(void) __asm__("_native_root_block_start")
+++	    __attribute__((weak_import));
+++	if (&native_root_block_start) {
+++		native_root_block_start();
+++	}
++ 
++ #if IOPOLLED_COREFILE
++ 	corefile_open_call = thread_call_allocate_with_options(IOOpenPolledCoreFile, NULL, THREAD_CALL_PRIORITY_KERNEL, THREAD_CALL_OPTIONS_ONCE);
++@@ -982,6 +989,10 @@
++ 			// The disk isn't found - have the user pick from System Recovery.
++ 			(void)IOSetRecoveryBoot(BSD_BOOTFAIL_MEDIA_MISSING, NULL, true);
++ #elif XNU_TARGET_OS_IOS
+++			extern const char *native_root_block_report(void) __asm__("_native_root_block_report")
+++			    __attribute__((weak_import));
+++			if (&native_root_block_report)
+++				panic("Failed to mount root device: %s", native_root_block_report());
++ 			panic("Failed to mount root device");
++ #endif
++ 		}
+diff --git a/patches/xnu/native-root-stage-exit-diagnostic.patch b/patches/xnu/native-root-stage-exit-diagnostic.patch
+new file mode 100644
+index 0000000..bacb10c
+--- /dev/null
++++ b/patches/xnu/native-root-stage-exit-diagnostic.patch
+@@ -0,0 +1,16 @@
++--- a/bsd/kern/kern_exit.c
+++++ b/bsd/kern/kern_exit.c
++@@ -1965,6 +1965,13 @@
++ 			}
++ 		}
++ #endif
+++#if defined(XNU_ROOT_STAGE_CACHE) && XNU_ROOT_STAGE_CACHE
+++		extern void native_root_block_process_exit(const char *, int, int, uint64_t, uint64_t, uint32_t, uint64_t, const char *);
+++		native_root_block_process_exit(p->p_comm, WTERMSIG(rv), ut->uu_exception, ut->uu_code, ut->uu_subcode,
+++		    PROC_HAS_EXITREASON(p) ? p->p_exit_reason->osr_namespace : 0,
+++		    PROC_HAS_EXITREASON(p) ? p->p_exit_reason->osr_code : 0,
+++		    PROC_HAS_EXITREASON(p) ? exit_reason_get_string_desc(p->p_exit_reason) : NULL);
+++#endif
++ 		const bool fatal = false;
++ 		kr = task_exception_notify(EXC_CRASH, code, subcode, fatal);
++ 		/* Nobody handled EXC_CRASH?? remember to make corpse */
+diff --git a/patches/xnu/native-rw-lock-diagnostic.patch b/patches/xnu/native-rw-lock-diagnostic.patch
+new file mode 100644
+index 0000000..c694868
+--- /dev/null
++++ b/patches/xnu/native-rw-lock-diagnostic.patch
+@@ -0,0 +1,11 @@
++--- a/osfmk/kern/lock_rw.c
+++++ b/osfmk/kern/lock_rw.c
++@@ -1397,7 +1397,7 @@
++ 	if (lock->lck_rw_can_sleep) {
++ 		lck_rw_lock_count_inc(thread, lock);
++ 	} else if (get_preemption_level() == 0) {
++-		panic("Taking non-sleepable RW lock with preemption enabled");
+++		panic("Taking non-sleepable RW lock with preemption enabled: lock=%p data=%08x caller=%p", lock, lock->lck_rw_data, caller);
++ 	}
++ 
++ 	for (;;) {
+diff --git a/patches/xnu/native-trust-cache-early-query.patch b/patches/xnu/native-trust-cache-early-query.patch
+new file mode 100644
+index 0000000..7775c81
+--- /dev/null
++++ b/patches/xnu/native-trust-cache-early-query.patch
+@@ -0,0 +1,30 @@
++--- a/bsd/kern/kern_trustcache.c
+++++ b/bsd/kern/kern_trustcache.c
++@@ -439,6 +439,7 @@
++ /* Lock for the runtime */
++ LCK_GRP_DECLARE(trust_cache_lck_grp, "trust_cache_lck_grp");
++ decl_lck_rw_data(, trust_cache_rt_lock);
+++static bool trust_cache_runtime_ready;
++ 
++ /* Immutable part of the runtime */
++ SECURITY_READ_ONLY_LATE(TrustCacheRuntime_t) trust_cache_rt_storage;
++@@ -489,6 +490,7 @@
++ 
++ 	/* Initialize the read-write lock */
++ 	lck_rw_init(&trust_cache_rt_lock, &trust_cache_lck_grp, 0);
+++	trust_cache_runtime_ready = true;
++ }
++ 
++ static kern_return_t
++@@ -617,6 +619,11 @@
++ 	TrustCacheQueryToken_t *query_token)
++ {
++ 	kern_return_t ret = KERN_NOT_FOUND;
+++
+++	/* Security policies can query while their runtime provider is loading. */
+++	if (!trust_cache_runtime_ready) {
+++		return KERN_NOT_FOUND;
+++	}
++ 
++ 	/* Validate the query type preemptively */
++ 	if (query_type >= kTCQueryTypeTotal) {
+diff --git a/patches/xnu/native-trust-cache-registration.patch b/patches/xnu/native-trust-cache-registration.patch
+new file mode 100644
+index 0000000..9c6cf5b
+--- /dev/null
++++ b/patches/xnu/native-trust-cache-registration.patch
+@@ -0,0 +1,28 @@
++--- a/libkern/amfi/amfi.c
+++++ b/libkern/amfi/amfi.c
++@@ -3,6 +3,13 @@
++ #include <libkern/amfi/amfi.h>
++ 
++ SECURITY_READ_ONLY_LATE(const amfi_t *) amfi = NULL;
+++
+++#ifdef BCM2837
+++extern void trust_cache_runtime_init(void);
+++extern void load_static_trust_cache(void);
+++extern int native_load_board_owner_trust(void);
+++bool native_prelink_trust_cache_ready;
+++#endif
++ 
++ void
++ amfi_interface_register(const amfi_t *mfi)
++@@ -11,4 +18,11 @@
++ 		panic("AppleMobileFileIntegrity interface already set");
++ 	}
++ 	amfi = mfi;
+++#ifdef BCM2837
+++	/* The runtime consumes callbacks from the registered AMFI interface. */
+++	trust_cache_runtime_init();
+++	load_static_trust_cache();
+++	(void)native_load_board_owner_trust();
+++	native_prelink_trust_cache_ready = true;
+++#endif
++ }
+diff --git a/patches/xnu/zz-marble-ui-dyld-policy.patch b/patches/xnu/zz-marble-ui-dyld-policy.patch
+new file mode 100644
+index 0000000..8a975ad
+--- /dev/null
++++ b/patches/xnu/zz-marble-ui-dyld-policy.patch
+@@ -0,0 +1,21 @@
++--- a/security/mac_base.c
+++++ b/security/mac_base.c
++@@ -1560,6 +1560,8 @@
++  *                !0                      Not success
++  *
++  */
+++extern int native_marble_ui_dyld_policy(proc_t, int, user_addr_t, int) __attribute__((weak_import));
+++
++ int
++ __mac_syscall(proc_t p, struct __mac_syscall_args *uap, int *retv __unused)
++ {
++@@ -1614,6 +1616,9 @@
++ 	}
++ 
++ done:
+++	if (native_marble_ui_dyld_policy && strcmp(target, "AMFI") == 0) {
+++		error = native_marble_ui_dyld_policy(p, uap->call, uap->arg, error);
+++	}
++ 	return error;
++ }
++ 
+diff --git a/patches/xnu/zz-marble-ui-environment.patch b/patches/xnu/zz-marble-ui-environment.patch
+new file mode 100644
+index 0000000..80639f9
+--- /dev/null
++++ b/patches/xnu/zz-marble-ui-environment.patch
+@@ -0,0 +1,30 @@
++--- a/bsd/kern/kern_exec.c
+++++ b/bsd/kern/kern_exec.c
++@@ -5837,6 +5837,8 @@
++  *		to arrays of user space pointers.
++  */
+++extern const char *native_marble_ui_environment(vnode_t) __attribute__((weak_import));
+++
++ __attribute__((noinline))
++ static int
++ exec_extract_strings(struct image_params *imgp)
++ {
++@@ -5980,6 +5982,18 @@
++ 	/* Note where the args ends and env begins. */
++ 	imgp->ip_endargv = imgp->ip_strendp;
++ 	imgp->ip_envc = 0;
+++
+++	/* Board-signed UIKit layout adapter for the phone SpringBoard. */
+++	if (native_marble_ui_environment) {
+++		const char *layout_env = native_marble_ui_environment(imgp->ip_vp);
+++		if (layout_env) {
+++			error = exec_add_user_string(imgp, CAST_USER_ADDR_T(layout_env), UIO_SYSSPACE, TRUE);
+++			if (error) goto bad;
+++			if (imgp->ip_argspace < new_ptr_size) {error = E2BIG; goto bad;}
+++			imgp->ip_argspace -= new_ptr_size;
+++			imgp->ip_envc++;
+++		}
+++	}
++ 
++ 	/* Now, get the environment */
++ 	while (envv != 0LL) {
+diff --git a/patches/xnu/zz-root-stage-boot-args.patch b/patches/xnu/zz-root-stage-boot-args.patch
+new file mode 100644
+index 0000000..fa381b5
+--- /dev/null
++++ b/patches/xnu/zz-root-stage-boot-args.patch
+@@ -0,0 +1,12 @@
++--- a/pexpert/arm/pe_bootargs.c
+++++ b/pexpert/arm/pe_bootargs.c
++@@ -8,5 +8,9 @@
++ PE_boot_args(
++ 	void)
++ {
+++#if defined(XNU_ROOT_STAGE_CACHE) && XNU_ROOT_STAGE_CACHE
+++	extern char *native_root_block_boot_args;
+++	if (native_root_block_boot_args) return native_root_block_boot_args;
+++#endif
++ 	return (char *)((boot_args *)PE_state.bootArgs)->CommandLine;
++ }
+diff --git a/patches/xnu/zz-root-stage-cache.patch b/patches/xnu/zz-root-stage-cache.patch
+new file mode 100644
+index 0000000..ca403ce
+--- /dev/null
++++ b/patches/xnu/zz-root-stage-cache.patch
+@@ -0,0 +1,76 @@
++--- a/bsd/kern/kern_exec.c
+++++ b/bsd/kern/kern_exec.c
++@@ -7030,7 +7030,34 @@
++ #if !DEVELOPMENT && !DEBUG
++ #error The offline owner cache mount is a development instrument
++ #endif
+++#if defined(XNU_ROOT_STAGE_CACHE) && XNU_ROOT_STAGE_CACHE
+++extern int native_root_block_authorized(dev_t);
+++extern int native_root_block_cache_authorized(dev_t);
+++extern int native_root_block_volume_device(const char *, dev_t *, char *, size_t);
+++#else
++ extern int native_verified_block_volume_device(const char *, dev_t *, char *, size_t);
+++extern int native_verified_block_root_authorized(dev_t);
+++#endif
+++
+++static int
+++native_owner_cache_device_authorized(dev_t device, bool root)
+++{
+++#if defined(XNU_ROOT_STAGE_CACHE) && XNU_ROOT_STAGE_CACHE
+++	return root ? native_root_block_authorized(device) : native_root_block_cache_authorized(device);
+++#else
+++	return native_verified_block_root_authorized(device);
+++#endif
+++}
+++
+++static int
+++native_owner_cache_find_volume(const char *uuid, dev_t *device, char *path, size_t size)
+++{
+++#if defined(XNU_ROOT_STAGE_CACHE) && XNU_ROOT_STAGE_CACHE
+++	return native_root_block_volume_device(uuid, device, path, size);
+++#else
+++	return native_verified_block_volume_device(uuid, device, path, size);
+++#endif
+++}
++ #if defined(XNU_OWNER_BOOT_MANIFEST) && XNU_OWNER_BOOT_MANIFEST
++ extern int native_owner_publish_boot_manifest(dev_t, const char *, dev_t, const char *);
++ #endif
++@@ -7038,7 +7065,6 @@
++ extern void commpage_update_dyld_flags(uint64_t);
++ volatile uint64_t native_owner_cache_dyld_flags = 0;
++ #endif
++-extern int native_verified_block_root_authorized(dev_t);
++ volatile int native_owner_cache_stage = 0;
++ volatile int native_owner_cache_status = -1;
++ volatile int native_owner_cache_mount_status = -1;
++@@ -7108,10 +7134,10 @@
++ #endif
++ 	if (device_vnode) vnode_put(device_vnode);
++ 	root_authorized = (vfs_flags(root_mount) & MNT_RDONLY) && root_device != NODEV &&
++-	    native_verified_block_root_authorized(root_device);
+++	    native_owner_cache_device_authorized(root_device, true);
++ 	if (!root_authorized) goto done;
++ 	native_owner_cache_stage = 1;
++-	if (!native_verified_block_volume_device(volume, &selected, device_path,
+++	if (!native_owner_cache_find_volume(volume, &selected, device_path,
++ 	    sizeof(device_path))) goto done;
++ 	strlcpy(native_owner_cache_device_path, device_path, sizeof(native_owner_cache_device_path));
++ 	native_owner_cache_selected_device = selected;
++@@ -7146,7 +7172,7 @@
++ 	    vnode_mountedhere(original_os_root) == cache_mount && rootvnode == mounted_root;
++ 	native_owner_cache_native_union = native_union;
++ 	cache_authorized = readonly && actual == selected &&
++-	    !strcmp(vfs_statfs(cache_mount)->f_fstypename, "apfs") && native_verified_block_root_authorized(actual);
+++	    !strcmp(vfs_statfs(cache_mount)->f_fstypename, "apfs") && native_owner_cache_device_authorized(actual, false);
++ #if defined(XNU_OWNER_UNION_SYSTEMOS) && XNU_OWNER_UNION_SYSTEMOS
++ 	cache_authorized = cache_authorized && native_union;
++ #endif
++@@ -7165,7 +7191,7 @@
++ 	native_owner_cache_stage = 6;
++ done:
++ 	if (mounted_root) vnode_put(mounted_root);
++-	int root_recheck = root_authorized && native_verified_block_root_authorized(root_device);
+++	int root_recheck = root_authorized && native_owner_cache_device_authorized(root_device, true);
++ 	native_owner_cache_root_recheck = root_recheck;
++ 	if (!root_recheck) error = EAUTH;
++ #if defined(XNU_OWNER_BOOT_MANIFEST) && XNU_OWNER_BOOT_MANIFEST
+diff --git a/patches/xnu/zz-root-stage-data.patch b/patches/xnu/zz-root-stage-data.patch
+new file mode 100644
+index 0000000..01abeee
+--- /dev/null
++++ b/patches/xnu/zz-root-stage-data.patch
+@@ -0,0 +1,25 @@
++--- a/bsd/kern/kern_exec.c
+++++ b/bsd/kern/kern_exec.c
++@@ -7219,7 +7219,9 @@
++ #if !defined(XNU_OWNER_BOOT_MANIFEST) || !XNU_OWNER_BOOT_MANIFEST
++ #error Scratch Data mounting requires the authenticated original OS startup path
++ #endif
++-#if defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
+++#if defined(XNU_ROOT_STAGE_CACHE) && XNU_ROOT_STAGE_CACHE
+++extern int native_root_block_data_seed(dev_t *, char *, size_t, uint64_t *, uint64_t *, uint8_t *);
+++#elif defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
++ #ifndef XNU_OWNER_DATA_VOLUME_UUID
++ #error Supply the observed scratch volume UUID for the IOKit backend
++ #endif
++@@ -7865,7 +7867,10 @@
++ 	int error = EINVAL;
++ 	vnode_t data_root = NULLVP;
++ 	char device_path[64] = "/dev/md0";
++-#if defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
+++#if defined(XNU_ROOT_STAGE_CACHE) && XNU_ROOT_STAGE_CACHE
+++	if (!native_root_block_data_seed(&device, device_path,
+++	    sizeof(device_path), &base, &size, native_owner_data_seed_sha256)) { error = ENOENT; goto done; }
+++#elif defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
++ 	/* The typed provider supplies logical seed identity for both dense and
++ 	 * sparse media. A sparse disk has no contiguous logical-byte address. */
++ 	if (!native_ram_block_volume_seed(XNU_OWNER_DATA_VOLUME_UUID, &device, device_path,
+diff --git a/patches/xnu/zz-root-stage-manifest.patch b/patches/xnu/zz-root-stage-manifest.patch
+new file mode 100644
+index 0000000..10b0cf5
+--- /dev/null
++++ b/patches/xnu/zz-root-stage-manifest.patch
+@@ -0,0 +1,35 @@
++--- a/iokit/bsddev/IOKitBSDInit.cpp
+++++ b/iokit/bsddev/IOKitBSDInit.cpp
++@@ -578,7 +578,13 @@
++ #error Owner image-set metadata is an offline development instrument
++ #endif
++ #include <libkern/crypto/sha2.h>
+++#if defined(XNU_ROOT_STAGE_CACHE) && XNU_ROOT_STAGE_CACHE
+++extern "C" int native_root_block_identity_sha384(dev_t, const char *, uint8_t[48]);
+++#define owner_image_digest native_root_block_identity_sha384
+++#else
++ extern "C" int native_verified_block_manifest_sha384(dev_t, const char *, uint8_t[48]);
+++#define owner_image_digest native_verified_block_manifest_sha384
+++#endif
++ extern "C" int native_owner_publish_boot_manifest(dev_t, const char *, dev_t, const char *);
++ extern "C" {
++ volatile int native_owner_boot_manifest_status = -1;
++@@ -589,12 +595,16 @@
++ native_owner_publish_boot_manifest(dev_t rootDevice, const char *rootUUID,
++     dev_t cacheDevice, const char *cacheUUID)
++ {
+++#if defined(XNU_ROOT_STAGE_CACHE) && XNU_ROOT_STAGE_CACHE
+++	static const char domain[] = "RootStage.OwnerBootSet.v1";
+++#else
++ 	static const char domain[] = "VerifiedRoot.OwnerBootSet.v1";
+++#endif
++ 	uint8_t rootDigest[48], cacheDigest[48], digest[48];
++ 	uint8_t rootRole = 1, cacheRole = 2;
++ 	if (rootDevice == cacheDevice ||
++-	    !native_verified_block_manifest_sha384(rootDevice, rootUUID, rootDigest) ||
++-	    !native_verified_block_manifest_sha384(cacheDevice, cacheUUID, cacheDigest)) {
+++	    !owner_image_digest(rootDevice, rootUUID, rootDigest) ||
+++	    !owner_image_digest(cacheDevice, cacheUUID, cacheDigest)) {
++ 		native_owner_boot_manifest_status = 1;
++ 		return 0;
++ 	}
+diff --git a/patches/xnu/zz-root-stage-owner-auth.patch b/patches/xnu/zz-root-stage-owner-auth.patch
+new file mode 100644
+index 0000000..605e75b
+--- /dev/null
++++ b/patches/xnu/zz-root-stage-owner-auth.patch
+@@ -0,0 +1,19 @@
++--- a/bsd/kern/bsd_init.c
+++++ b/bsd/kern/bsd_init.c
++@@ -1096,6 +1096,16 @@
++ 				native_owner_root_checkpoint(autherr, owner, device);
++ 			}
++ #endif
+++			extern int native_root_block_authorized(dev_t) __attribute__((weak_import));
+++			if (autherr && &native_root_block_authorized) {
+++				mount_t root_mount = vnode_mount(rootvnode);
+++				vnode_t device_vnode = vfs_devvp(root_mount);
+++				if (device_vnode) {
+++					owner_authorized = (vfs_flags(root_mount) & MNT_RDONLY) &&
+++					    native_root_block_authorized(vnode_specrdev(device_vnode));
+++					vnode_put(device_vnode);
+++				}
+++			}
++ 			if (autherr && !owner_authorized) {
++ 				panic("rootvp not authenticated after mounting");
++ 			}
+diff --git a/scripts/build-native-metal-bridge.py b/scripts/build-native-metal-bridge.py
+new file mode 100644
+index 0000000..2716584
+--- /dev/null
++++ b/scripts/build-native-metal-bridge.py
+@@ -0,0 +1,163 @@
++#!/usr/bin/env python3
++"""Build the native Metal bridge (drivers/NativeMetal/bridge/NativeMetalBridge.rs): the pinned metal2vulkan runtime behind a C ABI, as a static library.
++
++--target ios (default) cross-builds for arm64-apple-ios17.0, --target ios27 for arm64e-apple-ios27.0 (nightly, std built from source), --target host for the macOS host simulation. The runtime's own example library
++(runtime_examples.ll) and its function-constant fixture are assembled to AIR with llvm-as and embedded for the self-tests. Only generated build files hold local paths; nothing here
++is committed. Output: build/native-metal-bridge/<target>/libnative_metal_bridge.a"""
++import argparse
++import hashlib
++import json
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import tempfile
++
++ROOT = Path(__file__).resolve().parents[1]
++PIN = json.loads((ROOT / 'scripts/data/gpu-metal-vulkan-inputs.json').read_text())['translator']['commit']
++SOURCE = ROOT / '.cache/gpu-reference/metal2vulkan-upstream'
++parser = argparse.ArgumentParser(description=__doc__)
++parser.add_argument('--target', choices=['ios', 'ios27', 'host'], default='ios')
++parser.add_argument('--manifest-only', action='store_true',
++                    help='write build/native-metal-bridge/Cargo.toml (patched source, fixtures) and stop before cargo, for `cargo fetch`')
++args = parser.parse_args()
++if subprocess.check_output(['git', '-C', str(SOURCE), 'rev-parse', 'HEAD'], text=True).strip() != PIN:
++    raise SystemExit('Translator revision differs from the qualified source pin')
++PATCHES = [ROOT / 'drivers/NativeMetal/bridge/patches' / name for name in [
++    # Each stacks on the source the ones before it leave.
++    '0001-optional-constant-output-members.patch', '0002-resource-wait-storage-dependencies.patch',
++    '0003-cache-device-entry-point-priming.patch', '0004-fold-constant-global-field-loads.patch',
++    # A draw whose pipeline the driver refused binds nothing (int-170: tu_CmdBindPipeline in the render server).
++    '0005-skip-draws-without-a-pipeline.patch',
++    # A batch's barrier globals on the stack, and the neutral resources' maps by the runtime's key hash.
++    '0006-batch-barriers-and-key-hash-neutral-maps.patch',
++    # From the DroidVM board's translator patches: a cache directory a sandboxed process may not write, llvm.bitreverse, a patch
++    # function with no control points, and Core Image kernel libraries (file_type 1) loaded as Metal loads them.
++    '0007-optional-shader-cache-directory.patch', '0008-llvm-bitreverse.patch', '0009-patch-with-no-control-points.patch',
++    '0010-core-image-kernel-libraries.patch',
++    # A two-plane surface's shadow starts as its memory lies; the Astronomy wallpaper's extended-range sRGB blends take the rounded
++    # model; pooled blocks start at 4 MiB and grow (the render server alone held 1 GiB of wired memory).
++    '0011-two-plane-shadow-as-memory-lies.patch', '0012-srgb-extended-range-blend-rounded-model.patch',
++    '0013-growing-memory-blocks.patch',
++    # HostPageTexturePolicy::InPlaceWrites: textures over surfaces and padded buffers are images over their bytes, rendered and written
++    # too, where their tile stores stay within their rows, instead of shadows copied in and out every pass.
++    '0014-in-place-written-textures.patch', '0015-in-place-written-host-page-textures.patch',
++    # Device::refuse_rebinds: no call logs or per-command holds of no-copy buffers, which only a rebind or a detach reads.
++    '0016-refuse-rebinds.patch',
++    # A heap texture's own-device answer rounded up to a multiple of its alignment, as Metal's answers are: a heap sized as the sum of
++    # its textures' answers then holds them (iconservicesagent's Core Image heaps ran out: OutOfMemory(Heap)).
++    '0017-heap-texture-size-a-multiple-of-its-alignment.patch',
++    # The runtime's live device memory in bytes by kind (pooled, placed, empty kept, dedicated, imported), for the frontend's MEM row.
++    '0018-memory-census-bytes.patch',
++    # The call stacks that allocated device memory of 4 MiB or more, by bytes, for the frontend's MA rows.
++    '0019-allocation-sites.patch',
++    # A written texture over host pages stays in place at any size: Turnip loads and stores a linear host image of partial tile blocks
++    # over its texels alone (patches/mesa/turnip-render-mode-for-attachment-memory.patch); its shadow merged every pass back through 94 MB.
++    '0020-written-host-page-textures-in-place-at-any-size.patch',
++    # A dedicated block of images whose image went stays spare for the next one of its pool (Core Animation's memoryless attachments,
++    # backed at their first pass, were each a new 40-112 MiB allocation), freed after 10 s, when a block cannot be made, or under memory
++    # pressure; room in the pools is kept by a thread of the device's, not in the creation call that asked for it.
++    '0021-spare-image-blocks-and-room-keeper.patch',
++    # stage_trace.rs: each command buffer's stages from its commit to its completion (commit, lowering, recording, the scheduler's
++    # holds, each submission, the completion waiter) and the scheduler's sleeps and wakes, read by the frontend (nmb_stage_ring_read).
++    '0022-command-buffer-stage-trace.patch',
++    # The threads that bring command buffers to their handlers run at the user-interactive class and the compile threads at least at
++    # the user-initiated class on iOS too, not on macOS alone: on the iPad they ran at the default class and woke up to 50 ms late.
++    '0023-quality-of-service-on-ios.patch',
++    # The host's diagnostics switch (SHENG_DIAG, from the boot argument sheng-diag=1): without it the stage ring and the allocation sites
++    # keep nothing. The stage ring also marks the steps inside a batch's submission (SubmitStep: placed, gathered, vkQueueSubmit, changes).
++    '0024-diagnostics-switch-and-submit-steps.patch',
++    # Preserve specialized link names and source definitions; share large indexed constants and expose Vulkan allocation sizes.
++    '0025-specialized-links-shared-constants-and-allocation-size.patch',
++    '0026-frame-diagnostic-links.patch',
++    '0027-bounded-image-reuse-and-retired-release.patch',
++    '0028-guard-memory-release-test-worker.patch',
++    '0029-latency-stage-selection.patch',
++    # Spare image blocks have no byte limit (they age, go when a block cannot be made and on memory pressure), and the room keeper takes
++    # a spare block before it makes a new one: the limit freed spares the render server made again within seconds, each a fresh wiring.
++    '0030-spare-image-blocks-give-room.patch']]
++
++
++def git_tree(*steps):
++    # The source tree a scratch index holds after HEAD and the given commands, without touching the source's own index.
++    index = ROOT / 'build/native-metal-bridge-index'
++    env = dict(os.environ, GIT_INDEX_FILE=str(index))
++    subprocess.run(['git', '-C', str(SOURCE), 'read-tree', 'HEAD'], env=env, check=True)
++    for step in steps:
++        subprocess.run(['git', '-C', str(SOURCE)] + step, env=env, check=True)
++    tree = subprocess.check_output(['git', '-C', str(SOURCE), 'write-tree'], env=env, text=True).strip()
++    index.unlink()
++    return tree
++
++
++# The tree after each prefix of the recorded patches; the source must be one of them.
++states = [git_tree(*[['apply', '--cached', str(patch)] for patch in PATCHES[:count]]) for count in range(len(PATCHES) + 1)]
++current = git_tree(['add', '-A'])
++if current not in states:
++    raise SystemExit('Translator source differs from the pinned revision plus its recorded patches')
++for patch in PATCHES[states.index(current):]:
++    subprocess.run(['git', '-C', str(SOURCE), 'apply', str(patch)], check=True)
++if git_tree(['add', '-A']) != states[-1]:
++    raise SystemExit('Translator patch result differs from its exact recorded source')
++out = ROOT / 'build/native-metal-bridge'
++out.mkdir(parents=True, exist_ok=True)
++llvm_as = next((p for p in ['/opt/homebrew/opt/llvm/bin/llvm-as', shutil.which('llvm-as') or ''] if p and Path(p).exists()), None)
++if not llvm_as:
++    raise SystemExit('llvm-as (LLVM 21 or newer) is required to assemble the fixture')
++def assemble_fixture(source, target):
++    # Preserve an unchanged include_bytes input so a frontend relink keeps its Rust archive.
++    with tempfile.NamedTemporaryFile(dir=target.parent, suffix='.air', delete=False) as stream:
++        temporary = Path(stream.name)
++    try:
++        subprocess.run([llvm_as, '-o', temporary, source], check=True)
++        if not target.is_file() or temporary.read_bytes() != target.read_bytes():
++            os.replace(temporary, target)
++    finally:
++        temporary.unlink(missing_ok=True)
++
++air = out / 'runtime_examples.air'
++assemble_fixture(SOURCE / 'crates/metal2vulkan-validation/fixtures/public/examples/runtime_examples.ll', air)
++fc_air = out / 'function_constant.air'
++assemble_fixture(SOURCE / 'crates/metal2vulkan-validation/fixtures/public/kernel_function_constant_gate_fold.ll', fc_air)
++# The GPU scanout's half-float conversion kernel (GpuScanoutPresenter.h), hand-written AIR.
++scanout_air = out / 'scanout_convert.air'
++assemble_fixture(ROOT / 'drivers/NativeMetal/shaders/scanout_convert.ll', scanout_air)
++manifest = out / 'Cargo.toml'
++manifest.write_text('\n'.join([
++    '[package]', 'name = "adreno-metal-bridge"', 'version = "0.1.0"', 'edition = "2024"', 'rust-version = "1.98"', '[workspace]',
++    '[lib]', 'crate-type = ["staticlib"]', 'path = ' + json.dumps(str(ROOT / 'drivers/NativeMetal/bridge/NativeMetalBridge.rs')),
++    '[dependencies]',
++    'metal2vulkan = { path = ' + json.dumps(str(SOURCE / 'crates/metal2vulkan')) + ', features = ["ash"] }',
++    'metal2vulkan-runtime = { path = ' + json.dumps(str(SOURCE / 'crates/metal2vulkan-runtime')) + ' }',
++    'libc = "0.2"',
++    # The runtime hashes every shader-cache key and entry; without asm, sha2 0.10 on aarch64 is the portable software rounds, not the
++    # ARMv8 SHA-256 instructions every target CPU has (cpufeatures answers sha2 true on Apple platforms).
++    'sha2 = { version = "0.10", features = ["asm"] }',
++    # The render server's display thread spends most of a frame in the runtime, much of it in small functions across the
++    # translator's crates: one optimisation unit with link-time optimisation lets them inline across crate boundaries.
++    '[profile.release]', 'panic = "unwind"', 'debug = 1', 'lto = "fat"', 'codegen-units = 1', '',
++]))
++if args.manifest_only:
++    print(manifest)
++    raise SystemExit(0)
++triple = {'ios': 'aarch64-apple-ios', 'ios27': 'arm64e-apple-ios', 'host': 'aarch64-apple-darwin'}[args.target]
++# arm64e has no prebuilt std: it is built from rust-src (RUSTC_BOOTSTRAP for -Z); the iPadOS 27 processes that load the plugin are arm64e.
++cargo = ['cargo', '+1.98.0'] + (['-Z', 'build-std=std,panic_unwind'] if args.target == 'ios27' else [])
++# The translator source the runtime is built from (its pin and recorded patches), which keys the shader cache: shader priming keeps what it
++# finished while this stays the same (PrimeShaders.h).
++runtime_id = hashlib.sha256((PIN + '\n' + states[-1]).encode()).hexdigest()[:32]
++env = dict(os.environ, NMB_RUNTIME_ID=runtime_id, NMB_FIXTURE_AIR=str(air), NMB_FC_AIR=str(fc_air), NMB_SCANOUT_AIR=str(scanout_air), IPHONEOS_DEPLOYMENT_TARGET='27.0' if args.target == 'ios27' else '17.0', MACOSX_DEPLOYMENT_TARGET='14.0')
++if args.target == 'ios27':
++    env['RUSTC_BOOTSTRAP'] = '1'
++target_dir = ROOT / 'build/m2v-target'
++log = out / ('build-%s.log' % args.target)
++with log.open('w') as stream:
++    result = subprocess.run(cargo + ['build', '--release', '--manifest-path', manifest, '--target', triple,
++                             '--target-dir', target_dir], env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=1800)
++if result.returncode:
++    raise SystemExit(log.read_text()[-6000:])
++library = target_dir / triple / 'release/libadreno_metal_bridge.a'
++final = out / args.target / 'libnative_metal_bridge.a'
++final.parent.mkdir(exist_ok=True)
++shutil.copyfile(library, final)
++print('PASS: native Metal bridge static library for %s (%d bytes); translator %s' % (args.target, final.stat().st_size, PIN[:12]))
+diff --git a/scripts/check-native-adreno-scheduling.py b/scripts/check-native-adreno-scheduling.py
+new file mode 100644
+index 0000000..62c2ba8
+--- /dev/null
++++ b/scripts/check-native-adreno-scheduling.py
+@@ -0,0 +1,34 @@
++#!/usr/bin/env python3
++"""Exercise ring packets, preemption and queue ordering against host register peers."""
++from pathlib import Path
++import subprocess
++
++ROOT = Path(__file__).resolve().parents[1]
++kit = ROOT / 'drivers/NativeAdreno'
++out = ROOT / 'build/adreno740-scheduling'
++inc = out / 'include'
++for name in ['IOKit/IOTypes.h', 'IOKit/IOReturn.h', 'IOKit/IOBufferMemoryDescriptor.h', 'IOKit/IOLib.h', 'kern/task.h']:
++    f = inc / name
++    f.parent.mkdir(parents=True, exist_ok=True)
++    f.write_text('#include "XnuMemoryFixture.h"\n')
++flags = ['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined']
++includes = [arg for p in [inc, kit / 'tests', kit, ROOT / 'kits/ArmSmmu4K', ROOT / 'kits/AdrenoPM4'] for arg in ['-I', p]]
++objects = []
++for name in ['ArmSmmu4KContext', 'ArmSmmu4KProgram', 'ArmSmmu4KLive', 'ArmSmmu4KStreams', 'AdrenoPM4']:
++    directory = 'AdrenoPM4' if name == 'AdrenoPM4' else 'ArmSmmu4K'
++    obj = out / (name + '.o')
++    subprocess.run(['xcrun', 'clang', '-std=c11', *flags, '-c', ROOT / 'kits' / directory / (name + '.c'), '-o', obj], check=True)
++    objects.append(obj)
++for test, sources, linked in [
++    ('preempt', ['NativeAdrenoPreempt'], []),
++    ('ring', ['NativeAdrenoRing', 'NativeAdrenoPreempt'], objects[-1:]),
++    ('submit', ['NativeAdrenoMemory', 'NativeAdrenoSmmuMemory', 'NativeAdrenoVm', 'NativeAdrenoRing', 'NativeAdrenoPreempt', 'NativeAdrenoSubmit', 'tests/HostKernelHooks'], objects),
++]:
++    binary = out / ('test-' + test)
++    subprocess.run(['xcrun', 'clang++', '-std=c++23', *flags, *includes,
++                    *(kit / (name + '.cpp') for name in sources), kit / ('tests/test_' + test + '.cpp'), *linked, '-o', binary], check=True)
++    result = subprocess.run([binary], capture_output=True, text=True, timeout=90)
++    (out / (test + '.log')).write_text(result.stdout + result.stderr)
++    print(result.stdout, end='')
++    if result.returncode:
++        raise SystemExit(result.stderr or f'{test} failed: {result.returncode}')

@@ -1,0 +1,44 @@
+diff --git a/osfmk/arm/pmap/pmap.c b/osfmk/arm/pmap/pmap.c
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -10924,6 +10924,16 @@
+ 			if (wimg_bits_new == VM_WIMG_RT && wimg_bits_prev != VM_WIMG_RT) {
+ 				rt_cache_flush_pass_needed = true;
+ 			}
++#if !defined(APPLE_ARM64_ARCH_FAMILY)
++			if ((wimg_bits_prev != wimg_bits_new)
++			    && ((wimg_bits_prev == VM_WIMG_COPYBACK)
++			    || ((wimg_bits_prev == VM_WIMG_INNERWBACK)
++			    && (wimg_bits_new != VM_WIMG_COPYBACK))
++			    || ((wimg_bits_prev == VM_WIMG_WTHRU)
++			    && ((wimg_bits_new != VM_WIMG_COPYBACK) && (wimg_bits_new != VM_WIMG_INNERWBACK))))) {
++				rt_cache_flush_pass_needed = true;
++			}
++#endif /* !defined(APPLE_ARM64_ARCH_FAMILY) */
+ 
+ 			pvh_unlock(pai);
+ 
+@@ -11003,7 +11013,11 @@
+ 		 * cache fills that defeat the uncacheable requirement of the RT memory type.
+ 		 * In those cases, strong DSB must instead be employed to drain the prefetcher.
+ 		 */
++#if !defined(APPLE_ARM64_ARCH_FAMILY)
++		arm64_sync_tlb(((cacheattr & VM_WIMG_MASK) == VM_WIMG_RT) || rt_cache_flush_pass_needed);
++#else
+ 		arm64_sync_tlb((cacheattr & VM_WIMG_MASK) == VM_WIMG_RT);
++#endif
+ #endif
+ 
+ 		if (rt_cache_flush_pass_needed) {
+@@ -11049,7 +11063,11 @@
+ 				panic("%s: page is not managed; addr: 0x%016llx", __func__, paddr);
+ 			}
+ 
++#if !defined(APPLE_ARM64_ARCH_FAMILY)
++			FlushPoC_DcacheRegion(phystokv(paddr), PAGE_SIZE);
++#else
+ 			CleanPoC_DcacheRegion_Force_nopreempt_nohid(phystokv(paddr), PAGE_SIZE);
++#endif
+ 
+ 			page_index++;
+ 

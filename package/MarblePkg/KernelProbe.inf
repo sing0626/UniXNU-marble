@@ -1,0 +1,40 @@
+[Defines]
+  INF_VERSION = 0x00010019
+  BASE_NAME = MarbleKernelProbe
+  FILE_GUID = 477AA86A-6139-4E9D-9458-24DE41E73336
+  MODULE_TYPE = UEFI_APPLICATION
+  VERSION_STRING = 1.0
+  ENTRY_POINT = MarbleKernelProbeEntry
+
+[Sources]
+  KernelProbe.c
+  Bootstrap.c
+  GunyahWatchdog.h
+  RootUsb.c
+  RootRtc.c
+  RootDisplay.c
+  RootRead.S
+  RootUsbCore.S
+  RootStorage.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MarblePkg/MarblePkg.dec
+  UniXNUPkg/UniXNUPkg.dec
+
+[LibraryClasses]
+  BaseMemoryLib
+  BaseLib
+  DevicePathLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  UefiLib
+
+[Protocols]
+  gEfiCpuArchProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
