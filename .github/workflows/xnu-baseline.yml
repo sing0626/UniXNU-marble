@@ -112,7 +112,10 @@ jobs:
         working-directory: ${{ env.W }}/dxb
         run: |
           test "$(tail -n1 build.sh)" = 'main "$@"'
-          sed '$d' build.sh > dxb-lib.sh
+          # MARBLE links plain arm64; dxb builds libfirehose_kernel as arm64e only.
+          # Build it for arm64 with the same -march as MACHINE_FLAGS_ARM64_MARBLE.
+          sed '$d' build.sh | sed 's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="arm64" VALID_ARCHS="arm64" OTHER_CFLAGS="-mkernel -nostdinc -Wno-packed -march=armv8.2-a+crypto"/' > dxb-lib.sh
+          test "$(grep -c 'ARCHS="arm64" VALID_ARCHS="arm64" OTHER_CFLAGS=' dxb-lib.sh)" = 1
           mkdir -p ../dxb-xnu-patches-not-applied
           mv patches/*.patch ../dxb-xnu-patches-not-applied/
           source ./dxb-lib.sh
