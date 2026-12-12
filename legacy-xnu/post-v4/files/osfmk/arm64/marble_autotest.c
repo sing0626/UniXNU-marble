@@ -149,12 +149,36 @@ marble_autotest_halt(int reboot)
 	}
 }
 
+/* bsd/kern/kern_shutdown.c: syncs and unmounts, then halt_all_cpus -> marble_autotest_halt. */
+extern int reboot_kernel(int howto, char *message);
+
 static void
-timeout_fired(thread_call_param_t a, thread_call_param_t b)
+fallback_fired(thread_call_param_t a, thread_call_param_t b)
 {
 	(void)a;
 	(void)b;
-	reset("timeout", 1);
+	reset("timeout-fallback", 1);
+}
+
+static void
+timeout_fired(thread_call_param_t a, thread_call_param_t b)
+{
+	uint64_t deadline;
+	(void)a;
+	(void)b;
+	if (marble_autotest_flush_hook) {
+		marble_autotest_flush_hook(logbuf, loglen, MARBLE_FLUSH_FINAL);
+	}
+	/* A clean reboot keeps the unified logs; reset anyway if it hangs. */
+	thread_call_t fallback = thread_call_allocate(fallback_fired, NULL);
+	if (!fallback) {
+		reset("timeout", 1);
+	}
+	clock_interval_to_deadline(30, NSEC_PER_SEC, &deadline);
+	thread_call_enter_delayed(fallback, deadline);
+	printf("MARBLE AUTOTEST: timeout, clean reboot\n");
+	reboot_kernel(0 /* RB_AUTOBOOT */, (char *)"marbleautotest timeout");
+	reset("timeout-returned", 1);
 }
 
 static void
