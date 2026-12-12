@@ -30,6 +30,8 @@ env:
   # libfirehose_kernel). Its own XNU source patches are NOT applied.
   DXB_REPO: https://github.com/blacktop/darwin-xnu-build
   DXB_SHA: 663906528d1cd5ea8fde7de6f16de73db9511549
+  LIBPTHREAD_PIN: c0e60fb5ecfc54cf379c261d3f9572cc22ded891  # libpthread-519.120.4
+  QOS_PRIVATE_SHA256: 223a4c216a30c2d98941fa68ec983f2dcb3650bf3adb6cbb8d0a69881f4aeade
   MACOS_VERSION: "13.5"
   KERNEL_CONFIG: DEVELOPMENT
   ARCH_CONFIG: ARM64
@@ -77,6 +79,13 @@ jobs:
           git -C "$W/dxb/xnu" apply --check "$P"
           git -C "$W/dxb/xnu" apply "$P"
           cp -R legacy-xnu/overlay/. "$W/dxb/xnu/"
+          # The v4 overlay omits libpthread's private/pthread/qos_private.h, which
+          # marble_libpthread/kern/kern_internal.h includes. Take it from the
+          # recorded libpthread-519.120.4 pin and verify it; recorded in the manifest.
+          Q="$W/dxb/xnu/bsd/pthread/marble_libpthread/private/pthread/qos_private.h"
+          mkdir -p "$(dirname "$Q")"
+          curl -fsSL -o "$Q" "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/$LIBPTHREAD_PIN/private/pthread/qos_private.h"
+          echo "$QOS_PRIVATE_SHA256  $Q" | shasum -a 256 -c -
           python3 - "$W/dxb/xnu" <<'EOF'
           import hashlib, json, pathlib, sys
           xnu = pathlib.Path(sys.argv[1])
@@ -154,6 +163,7 @@ jobs:
               'run': f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
               'xnu_base': os.environ['XNU_BASE'], 'dxb_sha': os.environ['DXB_SHA'],
               'dxb_xnu_patches_applied': [],
+              'supplemental_inputs': {'libpthread/private/pthread/qos_private.h': {'commit': os.environ['LIBPTHREAD_PIN'], 'sha256': os.environ['QOS_PRIVATE_SHA256']}},
               'review_patch_sha256': sha('legacy-xnu/patches/xnu-changes.review.patch'),
               'iig_manifest_sha256': sha('legacy-xnu/iig/manifest.json'),
               'target_configs': f"{os.environ['KERNEL_CONFIG']} {os.environ['ARCH_CONFIG']} {os.environ['MACHINE_CONFIG']}",
