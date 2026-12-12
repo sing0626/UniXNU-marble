@@ -97,7 +97,7 @@ def main():
     parser.add_argument('--trace-graphics-services', action='store_true', help='Record bounded graphics process service matching, opens and waits')
     parser.add_argument('--synthetic-platform-uuid', action='store_true', help='Enable stable lab IOPlatformUUID inputs for CurrentHost preferences')
     parser.add_argument('--trace-hfs-errors', action='store_true', help='Enable bounded HFS clonefile and UFS strategy failure diagnostics')
-    parser.add_argument('--autotest-timeout', type=int, default=None, metavar='SECONDS', help='unattended run: pstore log at 0xa7000000, on panic or after SECONDS (0: panic only) set restart reason bootloader and reset (post-v4 patch 0002)')
+    parser.add_argument('--autotest-timeout', type=int, default=None, metavar='SECONDS', help='unattended run: console log written to userdata behind the HFS root (tools/read-marble-autotest-log.py), on panic or after SECONDS (0: panic only) set restart reason bootloader and reset (post-v4 0002/0003)')
     parser.add_argument('--ufs-trace', action='store_true', help='print the first 24 UFS transfers (marble_ufs_trace=1, post-v4 patch 0001)')
     parser.add_argument('--sample-ui-stacks', action='store_true', help='Capture three bounded UI process stack samples at 90/150/210 seconds')
     parser.add_argument('--audit-ui-assets', action='store_true', help='Read-only one-shot UI bundle size and CRC audit before launchd')

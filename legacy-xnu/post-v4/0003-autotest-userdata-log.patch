@@ -1,0 +1,60 @@
+--- a/iokit/bsddev/marble_ufs_block.inc	2026-12-13 03:10:48.074474800 +0800
++++ b/iokit/bsddev/marble_ufs_block.inc	2026-12-13 03:10:48.176056400 +0800
+@@ -13,6 +13,7 @@
+ #include <kern/locks.h>
+ #include <pexpert/pexpert.h>
+ #include <sys/proc.h>
++#include <arm64/marble_autotest.h>
+ 
+ namespace marble_block {
+ using namespace marble_scsi;
+@@ -164,6 +165,41 @@
+     if (error) buf_seterror(bp,error);
+     buf_biodone(bp);
+ }
++/* marbleautotest log: written behind the HFS root, read back from a recovery with dd. */
++static uint32_t log_flushed, log_sequence;
++static int log_write(uint64_t offset, const char *text, uint32_t bytes) {
++    for (uint32_t done=0; done<bytes;) {
++        const uint32_t n=bytes-done<bounce_size ? bytes-done : bounce_size;
++        const uint32_t sectors=(n+sector_bytes-1)/sector_bytes;
++        memcpy(buffer(*host),text+done,n);
++        bzero(buffer(*host)+n,sectors*sector_bytes-n);
++        const int error=write_blocks(*host,first_lba+(offset+done)/sector_bytes,sectors);
++        if (error) return error;
++        done+=n;
++    }
++    return 0;
++}
++static void log_flush(const char *text, uint32_t length, int mode) {
++    if (!host || !partition_write_enabled || length>MARBLE_LOG_MAX ||
++        MARBLE_LOG_OFFSET+MARBLE_LOG_HEADER+MARBLE_LOG_MAX>part_blocks*sector_bytes) return;
++    if (mode==MARBLE_FLUSH_HALT) { if (!lck_mtx_try_lock(&io_lock)) return; }
++    else lck_mtx_lock(&io_lock);
++    const uint32_t start=log_flushed-log_flushed%sector_bytes;
++    int error=0;
++    if (length>start)
++        error=log_write(MARBLE_LOG_OFFSET+MARBLE_LOG_HEADER+start,text+start,length-start);
++    if (!error) {
++        char header[32]={0};
++        memcpy(header,MARBLE_LOG_MAGIC,sizeof(MARBLE_LOG_MAGIC)-1);
++        const uint32_t sequence=++log_sequence;
++        memcpy(header+16,&length,4);
++        memcpy(header+20,&sequence,4);
++        error=log_write(MARBLE_LOG_OFFSET,header,sizeof(header));
++    }
++    if (!error) log_flushed=length;
++    if (!error && mode!=MARBLE_FLUSH_PERIODIC) error=sync_cache(*host);
++    lck_mtx_unlock(&io_lock);
++}
+ static struct bdevsw operations;
+ static struct cdevsw raw_operations;
+ static int raw_major=-1;
+@@ -271,6 +307,7 @@
+     using namespace marble_block;
+     marble_block::host=&s; sector_bytes=sector; first_lba=first; part_blocks=count; disk_blocks=total;
+     partition_write_enabled=s.write_enabled;
++    if (partition_write_enabled) marble_autotest_flush_hook=log_flush;
+     operations.d_open=open_disk; operations.d_close=close_disk;
+     operations.d_strategy=strategy; operations.d_ioctl=ioctl_disk;
+     operations.d_dump=eno_dump; operations.d_psize=size_disk; operations.d_type=D_DISK;

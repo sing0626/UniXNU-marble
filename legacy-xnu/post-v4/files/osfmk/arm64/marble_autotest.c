@@ -18,17 +18,17 @@
 #include <kern/clock.h>
 #include <pexpert/pexpert.h>
 #include <kern/misc_protos.h>
-
-extern uint64_t vm_first_phys, vm_last_phys;
+#include <kern/debug.h>
 
 static uint32_t enabled, armed;
-static volatile struct marble_pstore *zone;
-static volatile uint32_t *spmi_core, *spmi_owner, *spmi_write, *spmi_observe;
+static volatile uint32_t *spmi_write, *spmi_observe;
 static uint32_t reason = MARBLE_REASON_BOOTLOADER;
+static thread_call_t flush_call;
 
-/* Text before the zone is mapped (PE_init_iokit) is kept here and copied in. */
-static char early[32768];
-static uint32_t early_len;
+/* Kept from boot; marble_autotest_init stops collecting if the feature is off. */
+static char logbuf[MARBLE_LOG_MAX];
+static uint32_t loglen;
+void (*marble_autotest_flush_hook)(const char *text, uint32_t length, int mode);
 
 static void
 barrier(void)
@@ -39,11 +39,8 @@ barrier(void)
 void
 marble_autotest_putc(char c)
 {
-	if (zone) {
-		marble_pstore_putc(zone, MARBLE_PSTORE_CAPACITY, c);
-	} else if (!armed && early_len < sizeof(early)) {
-		/* Kept until marble_autotest_init decides; dropped if it stays off. */
-		early[early_len++] = c;
+	if ((enabled || !armed) && c != '\r' && loglen < sizeof(logbuf)) {
+		logbuf[loglen++] = c;
 	}
 }
 
@@ -83,8 +80,6 @@ spmi_setup(void)
 		printf("MARBLE AUTOTEST: SDAM APID %u not owned by apps\n", apid);
 		return;
 	}
-	spmi_core = core;
-	spmi_owner = owner;
 	spmi_write = (volatile uint32_t *)ml_io_map(0xc500000 + 0x1000ULL * apid, 0x1000);
 	vm_offset_t obs = ml_io_map((0xc440000 + 0x20ULL * apid) & ~0xfffULL, 0x1000);
 	spmi_observe = obs ? (volatile uint32_t *)(obs + ((0xc440000 + 0x20ULL * apid) & 0xfff)) : NULL;
@@ -126,12 +121,16 @@ smc(uint64_t fn, uint64_t a1, uint64_t a2)
 }
 
 static void __attribute__((noreturn))
-reset(const char *why)
+reset(const char *why, int final)
 {
 	/* PSCI_FEATURES(SYSTEM_RESET2 64-bit): warm reset keeps DRAM when supported. */
 	int32_t warm = (int32_t)smc(0x8400000a, 0xc4000012, 0);
 	printf("MARBLE AUTOTEST: reset (%s) warm=%d\n", why, warm);
 	set_reason();
+	/* In a panic the periodic flush (<= 2 s old) has to do: never touch locks there. */
+	if (marble_autotest_flush_hook && (final || !panic_active())) {
+		marble_autotest_flush_hook(logbuf, loglen, final ? MARBLE_FLUSH_FINAL : MARBLE_FLUSH_HALT);
+	}
 	barrier();
 	if (warm >= 0) {
 		smc(0xc4000012, 0, 0);
@@ -145,8 +144,8 @@ reset(const char *why)
 void
 marble_autotest_halt(int reboot)
 {
-	if (enabled && zone) {
-		reset(reboot ? "halt-reboot" : "halt");
+	if (enabled) {
+		reset(reboot ? "halt-reboot" : "halt", 0);
 	}
 }
 
@@ -155,7 +154,20 @@ timeout_fired(thread_call_param_t a, thread_call_param_t b)
 {
 	(void)a;
 	(void)b;
-	reset("timeout");
+	reset("timeout", 1);
+}
+
+static void
+flush_fired(thread_call_param_t a, thread_call_param_t b)
+{
+	uint64_t deadline;
+	(void)a;
+	(void)b;
+	if (marble_autotest_flush_hook) {
+		marble_autotest_flush_hook(logbuf, loglen, MARBLE_FLUSH_PERIODIC);
+	}
+	clock_interval_to_deadline(2, NSEC_PER_SEC, &deadline);
+	thread_call_enter_delayed(flush_call, deadline);
 }
 
 void
@@ -170,32 +182,19 @@ marble_autotest_init(void)
 		return;
 	}
 	enabled = 1;
-	if (MARBLE_PSTORE_PHYS + MARBLE_PSTORE_ZONE > vm_first_phys && MARBLE_PSTORE_PHYS < vm_last_phys) {
-		/* Never write into RAM that XNU manages. */
-		enabled = 0;
-		printf("MARBLE AUTOTEST: pstore overlaps managed RAM %llx-%llx, off\n",
-		    vm_first_phys, vm_last_phys);
-		return;
-	}
-	volatile struct marble_pstore *z =
-	    (volatile struct marble_pstore *)ml_io_map(MARBLE_PSTORE_PHYS, MARBLE_PSTORE_ZONE);
-	if (!z) {
-		enabled = 0;
-		return;
-	}
-	marble_pstore_reset(z);
-	for (uint32_t i = 0; i < early_len; i++) {
-		marble_pstore_putc(z, MARBLE_PSTORE_CAPACITY, early[i]);
-	}
-	zone = z;
 	uint32_t r = 0;
 	if (PE_parse_boot_argn("marbleautotest_reason", &r, sizeof(r)) &&
 	    (r == MARBLE_REASON_RECOVERY || r == MARBLE_REASON_BOOTLOADER)) {
 		reason = r;
 	}
 	spmi_setup();
-	printf("MARBLE AUTOTEST: pstore at %llx, early bytes %u, reason %u\n",
-	    MARBLE_PSTORE_PHYS, early_len, reason);
+	printf("MARBLE AUTOTEST: log to userdata+%llx, reason %u\n", MARBLE_LOG_OFFSET, reason);
+	flush_call = thread_call_allocate(flush_fired, NULL);
+	if (flush_call) {
+		uint64_t first;
+		clock_interval_to_deadline(2, NSEC_PER_SEC, &first);
+		thread_call_enter_delayed(flush_call, first);
+	}
 	if (PE_parse_boot_argn("marbleautotest_timeout", &seconds, sizeof(seconds)) && seconds) {
 		uint64_t deadline;
 		thread_call_t call = thread_call_allocate(timeout_fired, NULL);

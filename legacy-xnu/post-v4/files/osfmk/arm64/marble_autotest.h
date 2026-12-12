@@ -1,53 +1,26 @@
 /*
  * marble unattended test support (boot-arg marbleautotest=1, off by default).
  *
- * Console text goes into the Android ramoops console zone (live DTS:
- * ramoops@0xa7000000, console-size 0x200000, no dmesg records, no ECC) in the
- * Linux persistent_ram layout, so a temporarily booted recovery can read the
- * previous XNU run from /sys/fs/pstore/console-ramoops-0. On panic or after
- * marbleautotest_timeout seconds the PMK8350 SDAM restart reason is set
- * (default bootloader) and PSCI resets the SoC.
+ * Console text is kept in a 2 MiB buffer and written by the UFS block driver
+ * to the userdata partition behind the 16 GiB HFS root, every 2 s and before
+ * reset, so a recovery can dd it back (DRAM does not survive this device's
+ * reset path: an empty pstore was measured after a plain Linux reboot). On
+ * panic or after marbleautotest_timeout seconds the PMK8350 SDAM restart
+ * reason is set (default bootloader) and PSCI resets the SoC.
+ *
+ * Log layout at MARBLE_LOG_OFFSET (bytes into userdata):
+ *   4096-byte header: "MARBLELOG1" (10 bytes), pad to 16, u32 length, u32 sequence (LE)
+ *   then `length` bytes of text.
  */
 #ifndef _ARM64_MARBLE_AUTOTEST_H_
 #define _ARM64_MARBLE_AUTOTEST_H_
 
 #include <stdint.h>
 
-#define MARBLE_PSTORE_PHYS      0xa7000000ULL
-#define MARBLE_PSTORE_ZONE      0x200000U
-#define MARBLE_PSTORE_SIG       0x43474244U     /* Linux PERSISTENT_RAM_SIG ^ 0 */
-
-struct marble_pstore {
-	uint32_t sig;
-	uint32_t start;         /* next write offset */
-	uint32_t size;          /* valid bytes, saturates at capacity */
-	uint8_t data[];
-};
-
-#define MARBLE_PSTORE_CAPACITY  (MARBLE_PSTORE_ZONE - (uint32_t)sizeof(struct marble_pstore))
-
-static inline void
-marble_pstore_reset(volatile struct marble_pstore *z)
-{
-	z->start = 0;
-	z->size = 0;
-	z->sig = MARBLE_PSTORE_SIG;
-}
-
-/* Linux requires start <= size; non-wrapped start == size, wrapped size == cap. */
-static inline void
-marble_pstore_putc(volatile struct marble_pstore *z, uint32_t capacity, char c)
-{
-	uint32_t s = z->start;
-	if (s >= capacity) {
-		s = 0;
-	}
-	z->data[s] = (uint8_t)c;
-	z->start = (s + 1 == capacity) ? 0 : s + 1;
-	if (z->size < capacity) {
-		z->size = z->size + 1;
-	}
-}
+#define MARBLE_LOG_OFFSET       (0x400000000ULL + 0x4000000ULL)  /* 16 GiB root + 64 MiB gap */
+#define MARBLE_LOG_HEADER       4096U
+#define MARBLE_LOG_MAX          0x200000U
+#define MARBLE_LOG_MAGIC        "MARBLELOG1"
 
 /* PMK8350 SDAM restart reason byte (bits 7:1, as qcom,reboot-reason writes it). */
 #define MARBLE_REASON_RECOVERY          0x01
@@ -60,9 +33,20 @@ marble_reason_byte(uint8_t old, uint8_t reason)
 }
 
 #if defined(KERNEL)
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define MARBLE_FLUSH_PERIODIC   0
+#define MARBLE_FLUSH_FINAL      1       /* may block */
+#define MARBLE_FLUSH_HALT       2       /* panic/halt: never block */
 void marble_autotest_init(void);
 void marble_autotest_putc(char c);
 void marble_autotest_halt(int reboot);
+/* Set by the UFS block driver once userdata writes are enabled. */
+extern void (*marble_autotest_flush_hook)(const char *text, uint32_t length, int mode);
+#ifdef __cplusplus
+}
+#endif
 #endif
 
 #endif
