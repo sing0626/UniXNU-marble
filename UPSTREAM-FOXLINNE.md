@@ -37,3 +37,18 @@ Android userdata and creates a `unixnu` partition, which is a partition write
 that needs separate, explicit authorization. System images, Data seeds,
 firmware and boot images are private inputs and outputs; never commit or
 publish them.
+
+## Board firmware pins for this repository's device
+
+`scripts/build_ios18_gpu.py` and `scripts/build_root_block.py` pin
+`a730_zap.mbn`. Upstream pinned `f03e732d...` for its own phone. This
+repository's POCO F5 (`marble_eea`, vendor build `OS3.0.4.0.VMREUXM`, system
+`OS4.0.0.13.XPCEUXM`) ships `/vendor/firmware/a730_zap.mbn` with SHA-256
+`d9fd607ddbdd2236bca802b05c2093290e1f4f8aadc1aeea7ab456baa9248f50` (12088
+bytes). It is byte-identical to the image joined from that device's
+`a730_zap.mdt` and `a730_zap.b00`-`b02` segments, so the pin now names it.
+The zap image is checked by the secure world on load; use the copy from the
+phone being booted. `a730_sqe.fw` (`e67d1829...`) and `gmu_gen70000.bin`
+(`b2d3f0e2...`, also in linux-firmware commit
+`42e9d5a5994cf8178558cc2f8d9733e0dedddc0c`) matched upstream unchanged.
+The firmware files themselves are private inputs and are not in this repository.

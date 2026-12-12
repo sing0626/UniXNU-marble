@@ -295,7 +295,7 @@ firmware_assembly.write_text('.section __DATA_CONST,__const\n.p2align 12\n.globl
 with firmware_assembly.open('a') as stream:
     stream.write('.p2align 12\n.globl _marble_sqe_firmware\n_marble_sqe_firmware:\n.incbin ' + json.dumps(str(sqe_firmware)) + '\nmarble_sqe_end:\n.p2align 3\n.globl _marble_sqe_firmware_size\n_marble_sqe_firmware_size:\n.quad marble_sqe_end-_marble_sqe_firmware\n')
 zap_firmware = ROOT / '.cache/firmware/marble/a730_zap.mbn'
-if hashlib.sha256(zap_firmware.read_bytes()).hexdigest() != 'f03e732d07046c01250998d7f1ee2a2fae3e3ae28872320cdd38334e60e9a10e':
+if hashlib.sha256(zap_firmware.read_bytes()).hexdigest() != 'd9fd607ddbdd2236bca802b05c2093290e1f4f8aadc1aeea7ab456baa9248f50':
     raise SystemExit('Marble ZAP firmware checksum differs')
 with firmware_assembly.open('a') as stream:
     stream.write('.p2align 12\n.globl _marble_zap_firmware\n_marble_zap_firmware:\n.incbin ' + json.dumps(str(zap_firmware)) + '\nmarble_zap_end:\n.p2align 3\n.globl _marble_zap_firmware_size\n_marble_zap_firmware_size:\n.quad marble_zap_end-_marble_zap_firmware\n')

@@ -282,7 +282,7 @@ def kernel(root):
     for name, file, expected in [
         ('gmu', 'gmu_gen70000.bin', 'b2d3f0e2a98fd6259ab9ffef16df63265542e6cc9a970d53d476e823d432042a'),
         ('sqe', 'a730_sqe.fw', 'e67d1829f57fc8326d806234b932dc3b78e28a9940df34c70752f17d5f38b7aa'),
-        ('zap', 'a730_zap.mbn', 'f03e732d07046c01250998d7f1ee2a2fae3e3ae28872320cdd38334e60e9a10e')]:
+        ('zap', 'a730_zap.mbn', 'd9fd607ddbdd2236bca802b05c2093290e1f4f8aadc1aeea7ab456baa9248f50')]:
         path = firmware / file
         if sha(path) != expected:
             raise RuntimeError(f'A725 firmware differs: {file}')
