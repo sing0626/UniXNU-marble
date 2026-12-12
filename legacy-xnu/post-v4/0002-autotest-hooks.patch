@@ -1,6 +1,17 @@
+diff -ru a/osfmk/arm64/Makefile b/osfmk/arm64/Makefile
+--- a/osfmk/arm64/Makefile	2026-12-13 02:51:57.925723799 +0800
++++ b/osfmk/arm64/Makefile	2026-12-13 02:51:57.931551552 +0800
+@@ -41,6 +41,7 @@
+ 	perfmon_arm64_regs.h \
+ 	proc_reg.h \
+ 	marble_early.h \
++	marble_autotest.h \
+ 	asm.h \
+ 	tlb.h \
+ 	pal_hibernate.h
 diff -ru a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
---- a/osfmk/arm64/machine_routines.c	2026-12-13 02:29:20.694294561 +0800
-+++ b/osfmk/arm64/machine_routines.c	2026-12-13 02:29:20.695409710 +0800
+--- a/osfmk/arm64/machine_routines.c	2026-12-13 02:51:57.927858071 +0800
++++ b/osfmk/arm64/machine_routines.c	2026-12-13 02:51:57.931086473 +0800
 @@ -28,6 +28,10 @@
  
  #include <arm64/machine_machdep.h>
@@ -23,8 +34,8 @@ diff -ru a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  		printf("MACH Reboot\n");
  		PEHaltRestart(kPERestartCPU);
 diff -ru a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
---- a/osfmk/conf/files.arm64	2026-12-13 02:29:20.694194700 +0800
-+++ b/osfmk/conf/files.arm64	2026-12-13 02:29:20.695045852 +0800
+--- a/osfmk/conf/files.arm64	2026-12-13 02:51:57.927166958 +0800
++++ b/osfmk/conf/files.arm64	2026-12-13 02:51:57.930715199 +0800
 @@ -41,6 +41,7 @@
  osfmk/arm/arm_init.c	optional config_pmap_ppl
  osfmk/arm64/arm_vm_init.c	optional config_pmap_ppl
@@ -34,8 +45,8 @@ diff -ru a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
  osfmk/arm/io_map.c		standard
  osfmk/arm64/loose_ends.c	standard
 diff -ru a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
---- a/osfmk/console/serial_console.c	2026-12-13 02:29:20.694451285 +0800
-+++ b/osfmk/console/serial_console.c	2026-12-13 02:29:20.695661011 +0800
+--- a/osfmk/console/serial_console.c	2026-12-13 02:51:57.928530722 +0800
++++ b/osfmk/console/serial_console.c	2026-12-13 02:51:57.931345940 +0800
 @@ -46,6 +46,10 @@
  #include <kern/cpu_data.h>
  #include <kern/sched_prim.h>
@@ -68,8 +79,8 @@ diff -ru a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
      }
  #endif
 diff -ru a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
---- a/pexpert/arm/pe_init.c	2026-12-13 02:29:20.694591214 +0800
-+++ b/pexpert/arm/pe_init.c	2026-12-13 02:29:20.695845236 +0800
+--- a/pexpert/arm/pe_init.c	2026-12-13 02:51:57.930171724 +0800
++++ b/pexpert/arm/pe_init.c	2026-12-13 02:51:57.931524586 +0800
 @@ -21,6 +21,9 @@
  #include <os/overflow.h>
  
@@ -91,8 +102,8 @@ diff -ru a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
  
  	printf("iBoot version: %s\n", iBoot_version);
 diff -ru a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
---- a/pexpert/arm/pe_kprintf.c	2026-12-13 02:29:20.694530842 +0800
-+++ b/pexpert/arm/pe_kprintf.c	2026-12-13 02:29:20.695742612 +0800
+--- a/pexpert/arm/pe_kprintf.c	2026-12-13 02:51:57.929815047 +0800
++++ b/pexpert/arm/pe_kprintf.c	2026-12-13 02:51:57.931424767 +0800
 @@ -12,6 +12,10 @@
  #include <kern/simple_lock.h>
  #include <os/log_private.h>
