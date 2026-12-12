@@ -99,6 +99,13 @@ jobs:
               assert hashlib.sha256(d).hexdigest() == e['sha256'], e['path']
           print('overlay files verified:', len(m['untracked_source_files']))
           EOF
+          # The v4 snapshot lists marble_hfs in FILESYS_BASE and the files lists,
+          # but has no options line, so HFS was never compiled and root mount
+          # failed with ENODEV on device (2026-12-13). Define it here.
+          M="$W/dxb/xnu/config/MASTER.arm64.marble"
+          ! grep -q '^options.*MARBLE_HFS' "$M"
+          printf 'options\t\tMARBLE_HFS\t# built-in HFS root\t# <marble_hfs>\n' >> "$M"
+          echo "HFS_OPTION_ADDED=1" >> "$GITHUB_ENV"
           # Optional touch integration (inactive unless boot-arg marbletouch=1).
           if [ -f touch/marble-touch-xnu.patch ]; then
             T="$W/dxb/xnu/iokit/Kernel/arm/touch"; mkdir -p "$T"
@@ -161,6 +168,10 @@ jobs:
             IIG="$GITHUB_WORKSPACE/mac-build/legacy-iig8796.py" \
             RC_NONARCH_CFLAGS="-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-pre-c23-compat" \
             2>&1 | tee "$GITHUB_WORKSPACE/out/build.log"
+          # The packed root is HFS: refuse a kernel without the built-in HFS.
+          K=$(find "$D/kernel.obj" -name 'kernel.development.marble.unstripped' -type f | head -1)
+          nm "$K" | grep -E ' _(hfs_vfsops|marble_hfs_register)$'
+          test "$(nm "$K" | grep -cE ' _(hfs_vfsops|marble_hfs_register)$')" -eq 2
 
       - name: Collect kernel, hashes and provenance
         if: always()
@@ -184,6 +195,7 @@ jobs:
               'supplemental_inputs': {'libpthread': os.environ['LIBPTHREAD_PIN'], 'files': ['private/pthread/qos_private.h', 'private/sys/qos_private.h']},
               'review_patch_sha256': sha('legacy-xnu/patches/xnu-changes.review.patch'),
               'iig_manifest_sha256': sha('legacy-xnu/iig/manifest.json'),
+              'marble_hfs_option_added': bool(os.environ.get('HFS_OPTION_ADDED')),
               'touch_patch_sha256': sha('touch/marble-touch-xnu.patch') if os.environ.get('TOUCH_INTEGRATED') else None,
               'target_configs': f"{os.environ['KERNEL_CONFIG']} {os.environ['ARCH_CONFIG']} {os.environ['MACHINE_CONFIG']}",
               'xcode': os.environ['XCODE_VERSION'], 'kernels_sha256': kernels,
