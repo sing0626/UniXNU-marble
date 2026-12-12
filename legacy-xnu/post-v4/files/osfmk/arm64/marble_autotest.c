@@ -17,7 +17,7 @@
 #include <kern/thread_call.h>
 #include <kern/clock.h>
 #include <pexpert/pexpert.h>
-#include <libkern/libkern.h>
+#include <kern/misc_protos.h>
 
 extern uint64_t vm_first_phys, vm_last_phys;
 
