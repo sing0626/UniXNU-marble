@@ -8,6 +8,7 @@ trust by path and does not modify XNU sources.
 """
 from __future__ import annotations
 
+import argparse
 import bisect
 import hashlib
 import json
@@ -89,6 +90,13 @@ def allow(keys: list[bytes], candidate: bytes) -> bool:
 
 
 def main() -> None:
+    global IPSW, BUILD_MANIFEST, STAGE
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ipsw", type=Path, default=IPSW, help="IPSW or member-subset ZIP")
+    parser.add_argument("--build-manifest", type=Path, default=BUILD_MANIFEST)
+    parser.add_argument("--stage", type=Path, default=STAGE)
+    args = parser.parse_args()
+    IPSW, BUILD_MANIFEST, STAGE = args.ipsw.resolve(), args.build_manifest.resolve(), args.stage.resolve()
     if not IPSW.is_file() or not BUILD_MANIFEST.is_file():
         raise SystemExit(f"missing pinned IPSW or BuildManifest under {RESTORE}")
     build_manifest_bytes = BUILD_MANIFEST.read_bytes()
@@ -185,10 +193,10 @@ def main() -> None:
     include_path = STAGE / "marble_ios16_cdhashes.inc"
     include_path.write_bytes(include.encode('utf-8'))
     manifest_out = {
-        "source_ipsw": str(IPSW.relative_to(LAB)),
+        "source_ipsw": IPSW.name,
         "source_ipsw_size_bytes": IPSW.stat().st_size,
         "whole_ipsw_sha256_verified": False,
-        "build_manifest": str(BUILD_MANIFEST.relative_to(LAB)),
+        "build_manifest": BUILD_MANIFEST.name,
         "build_manifest_sha256": build_manifest_sha,
         "product_version": manifest["ProductVersion"],
         "product_build": manifest["ProductBuildVersion"],

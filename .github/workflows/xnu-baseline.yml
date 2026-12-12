@@ -1,0 +1,177 @@
+name: XNU 8796 baseline build
+
+# Compiles the published legacy v4 snapshot (Apple base + review patch +
+# overlay) for TARGET_CONFIGS="DEVELOPMENT ARM64 MARBLE". A green run proves a
+# compile/link only: it is not the private Stage 2 Hello kernel and not a
+# hardware result. No IPSW, root image, device data or credential is stored in
+# Git or uploaded; the AMFI CDHash include is regenerated on the runner from
+# three Range-read members of Apple's public 20H392 restore and is not uploaded.
+
+on:
+  workflow_dispatch:
+    inputs:
+      xcode:
+        description: Xcode on the macos-15 image (oldest shipped is 16.0)
+        default: "16.0"
+  push:
+    branches: ["ci/xnu-**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xnu-baseline-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  XNU_REPO: https://github.com/apple-oss-distributions/xnu.git
+  XNU_BASE: 1b191cb58250d0705d8a51287127505aa4bc0789  # tag xnu-8796.141.3
+  # Dependency recipes only (bootstrap_cmds, AvailabilityVersions, headers,
+  # libfirehose_kernel). Its own XNU source patches are NOT applied.
+  DXB_REPO: https://github.com/blacktop/darwin-xnu-build
+  DXB_SHA: 663906528d1cd5ea8fde7de6f16de73db9511549
+  MACOS_VERSION: "13.5"
+  KERNEL_CONFIG: DEVELOPMENT
+  ARCH_CONFIG: ARM64
+  MACHINE_CONFIG: MARBLE
+  XCODE_VERSION: ${{ inputs.xcode || '16.0' }}
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Source integrity (offline)
+        run: python3 tools/check_source_tree.py
+
+      - name: Select and record toolchain
+        run: |
+          XC="/Applications/Xcode_${XCODE_VERSION}.app"
+          test -d "$XC" || { ls -d /Applications/Xcode*.app; exit 1; }
+          sudo xcode-select -s "$XC"
+          echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
+          mkdir -p out
+          {
+            echo "runner_image: ${ImageOS:-?} ${ImageVersion:-?}"
+            sw_vers; uname -a
+            xcodebuild -version
+            echo "sdk: $(xcrun --sdk macosx --show-sdk-version) $(xcrun --sdk macosx --show-sdk-build-version)"
+            xcrun clang --version | head -1
+            xcrun --find iig && echo "(iig is NOT used: pinned legacy IIG output via mac-build/legacy-iig8796.py)"
+          } | tee out/toolchain.txt
+          command -v jq
+
+      - name: Assemble XNU source (base + review patch + overlay)
+        run: |
+          W="$RUNNER_TEMP/w"; mkdir -p "$W"; echo "W=$W" >> "$GITHUB_ENV"
+          git init -q "$W/dxb"
+          git -C "$W/dxb" fetch -q --depth 1 "$DXB_REPO" "$DXB_SHA"
+          git -C "$W/dxb" checkout -q FETCH_HEAD
+          git init -q "$W/dxb/xnu"
+          git -C "$W/dxb/xnu" fetch -q --depth 1 "$XNU_REPO" "$XNU_BASE"
+          git -C "$W/dxb/xnu" checkout -q FETCH_HEAD
+          test "$(git -C "$W/dxb/xnu" rev-parse HEAD)" = "$XNU_BASE"
+          P="$GITHUB_WORKSPACE/legacy-xnu/patches/xnu-changes.review.patch"
+          git -C "$W/dxb/xnu" apply --check "$P"
+          git -C "$W/dxb/xnu" apply "$P"
+          cp -R legacy-xnu/overlay/. "$W/dxb/xnu/"
+          python3 - "$W/dxb/xnu" <<'EOF'
+          import hashlib, json, pathlib, sys
+          xnu = pathlib.Path(sys.argv[1])
+          m = json.loads(pathlib.Path('legacy-xnu/SOURCE-MANIFEST.review.json').read_text())
+          for e in m['untracked_source_files']:
+              d = (xnu / e['path']).read_bytes()
+              assert hashlib.sha256(d).hexdigest() == e['sha256'], e['path']
+          print('overlay files verified:', len(m['untracked_source_files']))
+          EOF
+
+      - name: Regenerate AMFI CDHash include on the runner (never uploaded)
+        run: |
+          python3 tools/fetch-ios16-trustcache-members.py --out "$RUNNER_TEMP/tc"
+          python3 tools/export-marble8796-cryptex-amfi.py --ipsw "$RUNNER_TEMP/tc/ipsw-members.zip" \
+            --build-manifest "$RUNNER_TEMP/tc/BuildManifest.plist" --stage "$RUNNER_TEMP/tc/stage" > /dev/null
+          cp "$RUNNER_TEMP/tc/stage/marble_ios16_cdhashes.inc" "$W/dxb/xnu/bsd/kern/"
+          shasum -a 256 "$W/dxb/xnu/bsd/kern/marble_ios16_cdhashes.inc" | tee out/cdhash-include.sha256
+
+      - name: Build dependency fakeroot (dxb recipes)
+        working-directory: ${{ env.W }}/dxb
+        run: |
+          test "$(tail -n1 build.sh)" = 'main "$@"'
+          sed '$d' build.sh > dxb-lib.sh
+          mkdir -p ../dxb-xnu-patches-not-applied
+          mv patches/*.patch ../dxb-xnu-patches-not-applied/
+          source ./dxb-lib.sh
+          setup_xcode_toolchain
+          choose_xnu
+          get_xnu
+          patches
+          venv
+          build_bootstrap_cmds
+          build_dtrace
+          build_availabilityversions
+          xnu_headers
+          libsystem_headers
+          libsyscall_headers
+          build_libplatform
+          build_libdispatch
+          git -C xnu status --short > "$GITHUB_WORKSPACE/out/xnu-tree-status.txt"
+
+      - name: Build kernel (historical make arguments)
+        working-directory: ${{ env.W }}/dxb/xnu
+        env:
+          MARBLE_BUILD_ROOT: ${{ env.W }}/dxb
+        run: |
+          set -o pipefail
+          D="$W/dxb"
+          make install -j"$(sysctl -n hw.ncpu)" SDKROOT=macosx \
+            TARGET_CONFIGS="$KERNEL_CONFIG $ARCH_CONFIG $MACHINE_CONFIG" ARCH_CONFIGS=ARM64 \
+            SRCROOT="$PWD" OBJROOT="$D/kernel.obj" SYMROOT="$D/kernel.sym" \
+            DSTROOT="$D/fakeroot" FAKEROOT_DIR="$D/fakeroot" \
+            BUILD_WERROR=0 RC_DARWIN_KERNEL_VERSION=22.6.0 KERNEL_BUILDS_IN_PARALLEL=1 \
+            BUILD_LTO=0 CONCISE=0 BUILD_JSON_COMPILATION_DATABASE=0 BUILD_DSYM=0 \
+            IIG="$GITHUB_WORKSPACE/mac-build/legacy-iig8796.py" \
+            RC_NONARCH_CFLAGS="-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-pre-c23-compat" \
+            2>&1 | tee "$GITHUB_WORKSPACE/out/build.log"
+
+      - name: Collect kernel, hashes and provenance
+        if: always()
+        run: |
+          D="$W/dxb"
+          cp "$D/fakeroot/System/Library/Kernels/kernel.development.marble" out/ 2>/dev/null || true
+          find "$D/kernel.obj" -maxdepth 3 -name 'kernel.development.marble*' -type f \
+            -exec cp {} out/ \; 2>/dev/null || true
+          rm -f out/*.inc
+          python3 - <<'EOF'
+          import hashlib, json, os, pathlib, subprocess
+          out = pathlib.Path('out')
+          def sha(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          w = pathlib.Path(os.environ['W'])
+          kernels = {p.name: sha(p) for p in sorted(out.glob('kernel.development.marble*'))}
+          manifest = {
+              'repository': os.environ['GITHUB_REPOSITORY'], 'commit': os.environ['GITHUB_SHA'],
+              'run': f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+              'xnu_base': os.environ['XNU_BASE'], 'dxb_sha': os.environ['DXB_SHA'],
+              'dxb_xnu_patches_applied': [],
+              'review_patch_sha256': sha('legacy-xnu/patches/xnu-changes.review.patch'),
+              'iig_manifest_sha256': sha('legacy-xnu/iig/manifest.json'),
+              'target_configs': f"{os.environ['KERNEL_CONFIG']} {os.environ['ARCH_CONFIG']} {os.environ['MACHINE_CONFIG']}",
+              'xcode': os.environ['XCODE_VERSION'], 'kernels_sha256': kernels,
+              'compiled': bool(kernels), 'hardware_tested': False,
+              'equals_private_stage2_kernel': False,
+              'note': 'Legacy v4 snapshot compile. Not the 2026-10-26 Hello kernel; not device-tested.',
+          }
+          (out / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+          print(json.dumps(manifest, indent=2))
+          EOF
+          (cd out && shasum -a 256 * > SHA256SUMS) || true
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: marble-xnu8796-baseline-${{ github.run_number }}
+          path: out/
+          retention-days: 14
+          if-no-files-found: warn
