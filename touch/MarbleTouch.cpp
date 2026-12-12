@@ -134,21 +134,39 @@ bool read_block(uint32_t address, uint8_t *out, size_t length)
 
 void hid_sink(void *, int finger, int down, int x, int y) { marble_hid_touch(finger, down, x, y); }
 
+/* marbletouch_stage=N stops before step N+1, so a hard hang can be bisected
+ * from the userdata log; each step is logged and given time to reach the disk. */
+unsigned gStage = 99;
+bool step(unsigned n, const char *what)
+{
+    if (n > gStage) {
+        IOLog("MARBLE TOUCH: stage %u (%s) skipped by marbletouch_stage=%u\n", n, what, gStage);
+        return false;
+    }
+    IOLog("MARBLE TOUCH: stage %u %s\n", n, what);
+    IOSleep(2500);
+    return true;
+}
+
 int run(void)
 {
+    if (!step(1, "map TLMM")) return 0;
     gPins = reinterpret_cast<volatile uint32_t *>(ml_io_map(kTlmmPhysical, MARBLE_GPIO_SPI_TLMM_MAP_SIZE));
     if (gPins == NULL) return -1;
     marble_gpio_spi_tlmm_init(&gTlmm, &kTlmmCallbacks, NULL);
 
     /* Active pin states from the marble DT: GPIO21 input pull-up, GPIO20 output
      * (8 mA, pull-up) held low while the rails come up. */
+    if (!step(2, "configure GPIO20/21")) return 0;
     set_pin(kIrq, (3u << 6) | 3u);
     set_pin(kReset + 4, 0);
     set_pin(kReset, (1u << 9) | (3u << 6) | 3u);
     IOSleep(10);
+    if (!step(3, "RPMh power on")) return 0;
     if (!power_on()) return -2;
     set_pin(kReset + 4, 2);
     IOSleep(100);
+    if (!step(4, "GPIO SPI version read")) return 0;
 
     uint8_t version[MARBLE_GOODIX_VERSION_BYTES];
     const marble_gpio_version_status vs = marble_gpio_version_read(&gBus, version);
@@ -158,6 +176,7 @@ int run(void)
     for (unsigned i = 0; i < sizeof(version); ++i) IOLog(" %02x", version[i]);
     IOLog("\n");
 
+    if (!step(5, "IC info and report polling")) return 0;
     uint8_t info[MARBLE_GOODIX_IC_INFO_MAX];
     uint32_t events = 0;
     if (!read_block(MARBLE_GOODIX_IC_INFO_ADDRESS, info, 2)) return -4;
@@ -224,6 +243,7 @@ marble_touch_start(void)
     if (!PE_parse_boot_argn("marbletouch", &enabled, sizeof(enabled)) || enabled != 1) {
         return;
     }
+    PE_parse_boot_argn("marbletouch_stage", &gStage, sizeof(gStage));
     if (!OSCompareAndSwap(0, 1, &gStarted)) {
         return;
     }
