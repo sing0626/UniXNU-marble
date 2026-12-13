@@ -1,0 +1,29 @@
+diff --git a/bsd/kern/sys_work_interval.c b/bsd/kern/sys_work_interval.c
+index b4f987e..469e3a0 100644
+--- a/bsd/kern/sys_work_interval.c
++++ b/bsd/kern/sys_work_interval.c
+@@ -39,8 +39,23 @@
+ 
+ #include <libkern/libkern.h>
+ 
++static int marble_work_interval_ctl(proc_t p, struct work_interval_ctl_args *uap, int32_t *retval);
++
++/* Default on: log failed work_interval_ctl calls (pid, operation, errno), at most 64 lines per boot. */
+ int
+-work_interval_ctl(proc_t p, struct work_interval_ctl_args *uap,
++work_interval_ctl(proc_t p, struct work_interval_ctl_args *uap, int32_t *retval)
++{
++	static uint32_t marble_wi_ctl_reports;
++	int error = marble_work_interval_ctl(p, uap, retval);
++	if (error != 0 && marble_wi_ctl_reports++ < 64) { /* racy count is fine for a log cap */
++		printf("MARBLE WI: ctl pid %d op %u id 0x%llx len %llu err %d\n", proc_pid(p), uap->operation,
++		    (unsigned long long)uap->work_interval_id, (unsigned long long)uap->len, error);
++	}
++	return error;
++}
++
++static int
++marble_work_interval_ctl(proc_t p, struct work_interval_ctl_args *uap,
+     __unused int32_t *retval)
+ {
+ 	uint32_t        operation = uap->operation;
