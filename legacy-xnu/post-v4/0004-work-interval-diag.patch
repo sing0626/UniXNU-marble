@@ -1,0 +1,80 @@
+--- a/bsd/kern/sys_work_interval.c
++++ b/bsd/kern/sys_work_interval.c
+@@ -31,6 +31,7 @@
+ #include <sys/sysproto.h>
+ #include <sys/priv.h>
+ #include <sys/work_interval.h>
++#include <sys/proc.h>
+ #include <kern/sched_prim.h>
+ #include <kern/thread.h>
+ #include <kern/task.h>
+@@ -39,7 +40,7 @@
+ #include <libkern/libkern.h>
+ 
+ int
+-work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
++work_interval_ctl(proc_t p, struct work_interval_ctl_args *uap,
+     __unused int32_t *retval)
+ {
+ 	uint32_t        operation = uap->operation;
+@@ -79,6 +80,9 @@
+ 		};
+ 
+ 		kret = kern_work_interval_create(current_thread(), &create_args);
++		if (kret != KERN_SUCCESS) {
++			printf("MARBLE WI: create pid %d flags 0x%x kr %d\n", proc_pid(p), create_params.wicp_create_flags, kret);
++		}
+ 
+ 		/* thread already has a work interval */
+ 		if (kret == KERN_FAILURE) {
+--- a/osfmk/kern/work_interval.c
++++ b/osfmk/kern/work_interval.c
+@@ -42,6 +42,7 @@
+ #include <kern/mpsc_queue.h>
+ #include <kern/workload_config.h>
+ #include <kern/assert.h>
++#include <pexpert/pexpert.h>
+ 
+ #include <mach/kern_return.h>
+ #include <mach/notify.h>
+@@ -1016,6 +1017,18 @@
+ /* Start at 1, 0 is not a valid work interval ID */
+ static _Atomic uint64_t unique_work_interval_id = 1;
+ 
++/* marble: boot-arg marble_wi_softfail=1 turns CA_CLIENT create failures into ignored intervals, as macOS does */
++static bool
++marble_wi_softfail(void)
++{
++	static int value = -1;
++	if (value < 0) {
++		int arg = 0;
++		value = (PE_parse_boot_argn("marble_wi_softfail", &arg, sizeof(arg)) && arg) ? 1 : 0;
++	}
++	return value == 1;
++}
++
+ kern_return_t
+ kern_work_interval_create(thread_t thread,
+     struct kern_work_interval_create_args *create_params)
+@@ -1062,11 +1075,19 @@
+ 			 * On iOS, it's a hard failure to get your apptype
+ 			 * wrong and then try to render something.
+ 			 */
+-			return KERN_NOT_SUPPORTED;
++			if (!marble_wi_softfail()) {
++				return KERN_NOT_SUPPORTED;
++			}
++			printf("MARBLE WI: pid %d CA_CLIENT from non-app task, ignored\n", pid_from_task(creating_task));
++			create_flags |= WORK_INTERVAL_FLAG_IGNORED;
+ #endif /* XNU_TARGET_OS_OSX */
+ 		}
+ 		if (task_set_ca_client_wi(creating_task, true) == false) {
+-			return KERN_FAILURE;
++			if (!marble_wi_softfail()) {
++				return KERN_FAILURE;
++			}
++			printf("MARBLE WI: pid %d second CA_CLIENT, ignored\n", pid_from_task(creating_task));
++			create_flags |= WORK_INTERVAL_FLAG_IGNORED;
+ 		}
+ 	}
+ 
