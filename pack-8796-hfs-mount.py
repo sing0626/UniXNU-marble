@@ -101,6 +101,7 @@ def main():
     parser.add_argument('--autotest-timeout', type=int, default=None, metavar='SECONDS', help='unattended run: console log written to userdata behind the HFS root (tools/read-marble-autotest-log.py), on panic or after SECONDS (0: panic only) set restart reason bootloader and reset (post-v4 0002/0003)')
     parser.add_argument('--ufs-trace', action='store_true', help='print the first 24 UFS transfers (marble_ufs_trace=1, post-v4 patch 0001)')
     parser.add_argument('--wi-softfail', action='store_true', help='CA_CLIENT work interval create failures become ignored intervals (marble_wi_softfail=1, post-v4 patch 0004)')
+    parser.add_argument('--wi-priv', action='store_true', help='grant PRIV_WORK_INTERVAL on EPERM to entitled or platform tasks (marble_wi_priv=1, post-v4 patch 0006)')
     parser.add_argument('--sample-ui-stacks', action='store_true', help='Capture three bounded UI process stack samples at 90/150/210 seconds')
     parser.add_argument('--audit-ui-assets', action='store_true', help='Read-only one-shot UI bundle size and CRC audit before launchd')
     parser.add_argument('--reset-mg-cache', action='store_true', help='Preserve MobileGestalt cache via exclusive rename before launchd; requires writable userspace')
@@ -149,6 +150,8 @@ def main():
         cmdline += ' marble_ufs_trace=1'
     if args.wi_softfail:
         cmdline += ' marble_wi_softfail=1'
+    if args.wi_priv:
+        cmdline += ' marble_wi_priv=1'
     if args.sample_ui_stacks:
         if not args.continue_userspace:
             parser.error('--sample-ui-stacks requires --continue-userspace')
@@ -225,6 +228,8 @@ def main():
         raise SystemExit('kernel lacks the post-v4 unattended-test support')
     if args.wi_softfail and b'marble_wi_softfail' not in original:
         parser.error('--wi-softfail needs a kernel with post-v4 patch 0004')
+    if args.wi_priv and b'marble_wi_priv' not in original:
+        parser.error('--wi-priv needs a kernel with post-v4 patch 0006')
     if args.ufs_trace and b'MARBLE UFSTRACE' not in original:
         raise SystemExit('kernel lacks the post-v4 UFS transfer trace')
     if args.trace_hfs_errors and (b'MARBLE HFSERR' not in original or b'MARBLE UFSERR' not in original):
@@ -411,6 +416,7 @@ args = "{cmdline}"
         "bounded_hfs_ufs_error_trace": args.trace_hfs_errors,
         "ufs_transfer_trace": args.ufs_trace,
         "work_interval_softfail": args.wi_softfail,
+        "work_interval_priv_fallback": args.wi_priv,
         "hactivate_security_status": args.hactivate,
         "autotest_timeout_seconds": args.autotest_timeout,
         "bounded_ui_stack_samples": args.sample_ui_stacks,

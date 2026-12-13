@@ -1,0 +1,48 @@
+diff --git a/bsd/kern/sys_work_interval.c b/bsd/kern/sys_work_interval.c
+index 469e3a0..4d57821 100644
+--- a/bsd/kern/sys_work_interval.c
++++ b/bsd/kern/sys_work_interval.c
+@@ -38,6 +38,34 @@
+ #include <kern/work_interval.h>
+ 
+ #include <libkern/libkern.h>
++#include <IOKit/IOBSD.h>
++#include <sys/codesign.h>
++#include <pexpert/pexpert.h>
++
++/*
++ * marble_wi_priv=1: this board has no AMFI/Sandbox MAC policy, so priv_check_cred never grants
++ * PRIV_WORK_INTERVAL to non-root tasks and SpringBoard aborts on 'Failed to create work interval'.
++ * Grant it on EPERM to tasks holding com.apple.private.kernel.work-interval or to platform binaries.
++ */
++static int
++marble_wi_priv_fallback(proc_t p, int error)
++{
++	static int enabled = -1;
++	if (enabled < 0) {
++		int value = 0;
++		enabled = PE_parse_boot_argn("marble_wi_priv", &value, sizeof(value)) && value;
++	}
++	if (error != EPERM || !enabled) {
++		return error;
++	}
++	boolean_t entitled = IOCurrentTaskHasEntitlement("com.apple.private.kernel.work-interval");
++	int platform = csproc_get_platform_binary(p);
++	if (!entitled && !platform) {
++		return error;
++	}
++	printf("MARBLE WI: priv granted pid %d entitled %d platform %d\n", proc_pid(p), entitled, platform);
++	return 0;
++}
+ 
+ static int marble_work_interval_ctl(proc_t p, struct work_interval_ctl_args *uap, int32_t *retval);
+ 
+@@ -84,7 +112,7 @@ marble_work_interval_ctl(proc_t p, struct work_interval_ctl_args *uap,
+ 			return error;
+ 		}
+ 
+-		if ((error = priv_check_cred(kauth_cred_get(), PRIV_WORK_INTERVAL, 0)) != 0) {
++		if ((error = marble_wi_priv_fallback(p, priv_check_cred(kauth_cred_get(), PRIV_WORK_INTERVAL, 0))) != 0) {
+ 			return error;
+ 		}
+ 
