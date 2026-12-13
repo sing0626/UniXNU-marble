@@ -1,0 +1,30 @@
+diff --git a/iokit/Kernel/arm/hid/MarbleHID.cpp b/iokit/Kernel/arm/hid/MarbleHID.cpp
+index 08b19ffb..a9c2c84b 100644
+--- a/iokit/Kernel/arm/hid/MarbleHID.cpp
++++ b/iokit/Kernel/arm/hid/MarbleHID.cpp
+@@ -362,6 +362,7 @@ private:
+ 	bool fDown[MARBLE_TOUCH_FINGERS];
+ 	IOFixed fX[MARBLE_TOUCH_FINGERS];
+ 	IOFixed fY[MARBLE_TOUCH_FINGERS];
++	uint32_t fMoves[MARBLE_TOUCH_FINGERS];	/* position updates since down, logged at up */
+ };
+ OSDefineMetaClassAndStructors(MarbleHIDTouch, IOHIDEventService);
+ 
+@@ -496,6 +497,8 @@ MarbleHIDTouch::touch(int finger, bool down, int x, int y)
+ 		cmask |= mask;
+ 		any |= d;
+ 	}
++	fMoves[finger] = !was ? 0 : fMoves[finger] + (moved ? 1 : 0);
++	uint32_t moves = fMoves[finger];
+ 	fDown[finger] = down;
+ 	if (down) {
+ 		fX[finger] = nx;
+@@ -510,7 +513,7 @@ MarbleHIDTouch::touch(int finger, bool down, int x, int y)
+ 	IOLockUnlock(fLock);
+ 
+ 	if (was != down) {
+-		IOLog("MARBLE HID: touch %d %s at %d,%d\n", finger, down ? "down" : "up", x, y);
++		IOLog("MARBLE HID: touch %d %s at %d,%d moves %u\n", finger, down ? "down" : "up", x, y, moves);
+ 	}
+ 	dispatchEvent(collection);
+ 	collection->release();
