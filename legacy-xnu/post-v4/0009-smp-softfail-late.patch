@@ -1,0 +1,112 @@
+diff --git a/iokit/Kernel/arm/MarbleCPU.cpp b/iokit/Kernel/arm/MarbleCPU.cpp
+index 80f579a..19674ee 100755
+--- a/iokit/Kernel/arm/MarbleCPU.cpp
++++ b/iokit/Kernel/arm/MarbleCPU.cpp
+@@ -17,6 +17,8 @@
+ #include <machine/atomic.h>
+ #include <kern/clock.h>
+ #include <kern/processor.h>
++#include <kern/thread.h>
++#include <pexpert/pexpert.h>
+ #include <mach/mach_time.h>
+ 
+ class MarbleCPU : public IOCPU {
+@@ -35,6 +37,7 @@ public:
+ 	void signalCPU(IOCPU *target) APPLE_KEXT_OVERRIDE;
+ 	const OSSymbol *getCPUName(void) APPLE_KEXT_OVERRIDE;
+ 	uint32_t getPhysID(void) const { return physId; }
++	void bringUp(void);
+ };
+ 
+ OSDefineMetaClassAndStructors(MarbleCPU, IOCPU);
+@@ -53,6 +56,44 @@ marble_cpu_wait(bool *flag, const char *what, unsigned int cpu)
+ 	}
+ }
+ 
++/*
++ * post-v4 0009: a core that does not come online is logged with its PSCI
++ * AFFINITY_INFO state and left out; the boot continues on the running CPUs
++ * (cpu_signal skips it while SIGPdisabled is still set).
++ */
++void
++MarbleCPU::bringUp(void)
++{
++	/* processor_start -> cpu_start -> PE_cpu_start -> startCPU (PSCI CPU_ON). */
++	kern_return_t result = processor_start(machProcessor);
++	if (result != KERN_SUCCESS) {
++		panic("MARBLE CPU: processor_start(cpu %u) failed: %d", getCPUNumber(), result);
++	}
++	for (unsigned int ms = 0; getCPUState() != kIOCPUStateRunning; ms += 10) {
++		if (ms >= 5000) {
++			IOLog("MARBLE SMP: cpu %u (mpidr 0x%x) did not come online, PSCI affinity %d\n",
++			    getCPUNumber(), physId, marble_psci_affinity_info(physId));
++			return;
++		}
++		IOSleep(10);
++	}
++	IOLog("MARBLE SMP: cpu %u (mpidr 0x%x) online\n", getCPUNumber(), physId);
++}
++
++static void
++marble_cpu_late_start(void *arg, wait_result_t wr __unused)
++{
++	MarbleCPU *cpu = static_cast<MarbleCPU *>(arg);
++	unsigned int s = 0;
++	for (; s < 300 && !marble_autotest_sync(); s += 2) {
++		IOSleep(2000);
++	}
++	IOLog("MARBLE SMP: late start cpu %u after %u s\n", cpu->getCPUNumber(), s);
++	marble_autotest_sync();
++	cpu->bringUp();
++	marble_autotest_sync();
++}
++
+ bool
+ MarbleCPU::start(IOService *provider)
+ {
+@@ -122,18 +163,17 @@ MarbleCPU::start(IOService *provider)
+ 		ml_set_max_cpus(topology->max_cpu_id + 1);
+ 		os_atomic_store(&gMarbleBootCPUStarted, true, release);
+ 	} else {
+-		/* processor_start -> cpu_start -> PE_cpu_start -> startCPU (PSCI CPU_ON). */
+-		result = processor_start(machProcessor);
+-		if (result != KERN_SUCCESS) {
+-			panic("MARBLE CPU: processor_start(cpu %u) failed: %d", cpu->cpu_id, result);
+-		}
+-		for (unsigned int ms = 0; getCPUState() != kIOCPUStateRunning; ms += 10) {
+-			if (ms >= 5000) {
+-				panic("MARBLE SMP: cpu %u (mpidr 0x%x) did not come online", cpu->cpu_id, physId);
++		uint32_t late = 0;
++		if (PE_parse_boot_argn("marble_smp_late", &late, sizeof(late)) && late) {
++			/* post-v4 0009: start once the userdata log is writable, so a fault leaves a record. */
++			thread_t thread;
++			if (kernel_thread_start(marble_cpu_late_start, this, &thread) != KERN_SUCCESS) {
++				panic("MARBLE SMP: cannot create the late start thread");
+ 			}
+-			IOSleep(10);
++			thread_deallocate(thread);
++		} else {
++			bringUp();
+ 		}
+-		IOLog("MARBLE SMP: cpu %u (mpidr 0x%x) online\n", cpu->cpu_id, physId);
+ 	}
+ 	registerService();
+ 
+@@ -213,15 +253,8 @@ MarbleCPU::startCPU(vm_offset_t start_paddr __unused, vm_offset_t arg_paddr __un
+ 	if (bootCPU) {
+ 		return KERN_NOT_SUPPORTED;
+ 	}
+-	int32_t status = marble_psci_cpu_on(physId);
+-	if (status == MARBLE_PSCI_ALREADY_ON) {
+-		/* Firmware left this core running somewhere XNU may have reclaimed. */
+-		panic("MARBLE SMP: cpu %u (mpidr 0x%x) already on", getCPUNumber(), physId);
+-	}
+-	if (status != 0) {
+-		panic("MARBLE SMP: CPU_ON cpu %u (mpidr 0x%x) failed: %d", getCPUNumber(), physId, status);
+-	}
+-	return KERN_SUCCESS;
++	/* marble_psci_cpu_on logs the status; bringUp reports a core that stays off. */
++	return marble_psci_cpu_on(physId) == 0 ? KERN_SUCCESS : KERN_FAILURE;
+ }
+ 
+ void

@@ -13,6 +13,7 @@
 #include <pexpert/arm64/board_config.h>
 #if defined(ARM64_BOARD_CONFIG_MARBLE)
 #include <arm64/marble_autotest.h>
+#include <arm64/marble_smp.h>
 #include <arm/machine_routines.h>
 #include <kern/thread_call.h>
 #include <kern/clock.h>
@@ -148,6 +149,17 @@ reset(const char *why, int final)
 	for (;;) {
 		__asm__ volatile ("wfi");
 	}
+}
+
+/* Callers about to do something that may panic flush first: a panic skips the flush. */
+int
+marble_autotest_sync(void)
+{
+	if (!enabled || marble_autotest_flush_hook == NULL || panic_active()) {
+		return 0;
+	}
+	marble_autotest_flush_hook(logbuf, os_atomic_load(&loglen, relaxed), MARBLE_FLUSH_FINAL);
+	return 1;
 }
 
 void

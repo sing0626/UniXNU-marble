@@ -6,7 +6,8 @@
  * is cleaned to the point of coherency first. cpu_start() already cleans the
  * target's cpu_data and CpuDataEntries slot; this cleans ResetHandlerData, the
  * whole CpuDataEntries table and every registered cpu_data (the reset vector
- * scans all of them), and const_boot_args. Page-table walks start only once
+ * scans all of them), const_boot_args (BootArgs), and sysreg_restore and
+ * cpu_ttep, which common_start reads for TCR and TTBR1. Page-table walks start only once
  * SCTLR.M and SCTLR.C are set together, so they are cacheable and coherent.
  */
 #include <pexpert/arm64/board_config.h>
@@ -16,6 +17,7 @@
 #include <arm/cpu_data_internal.h>
 #include <arm/caches_internal.h>
 #include <arm/machine_routines.h>
+#include <arm/pmap.h>
 #include <kern/misc_protos.h>
 
 static uint64_t
@@ -36,6 +38,12 @@ marble_psci_version(void)
 }
 
 int32_t
+marble_psci_affinity_info(uint64_t mpidr)
+{
+	return (int32_t)marble_smc(MARBLE_PSCI_AFFINITY_INFO_64, mpidr, 0, 0);
+}
+
+int32_t
 marble_psci_cpu_on(uint64_t mpidr)
 {
 	flush_dcache((vm_offset_t)&ResetHandlerData, sizeof(ResetHandlerData), FALSE);
@@ -46,6 +54,8 @@ marble_psci_cpu_on(uint64_t mpidr)
 		}
 	}
 	flush_dcache((vm_offset_t)BootArgs, sizeof(*BootArgs), FALSE);
+	flush_dcache((vm_offset_t)&sysreg_restore, sizeof(sysreg_restore), FALSE);
+	flush_dcache((vm_offset_t)&cpu_ttep, sizeof(cpu_ttep), FALSE);
 	__asm__ volatile ("dsb sy" ::: "memory");
 
 	uint64_t entry = ml_static_vtop((vm_offset_t)&LowResetVectorBase);
