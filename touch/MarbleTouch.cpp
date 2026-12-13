@@ -192,7 +192,10 @@ int run(void)
     unsigned failures = 0, frames = 0, invalid = 0;
     uint8_t frame[GOODIX9916R_HEADER_BYTES + GOODIX9916R_MAX_CONTACTS * GOODIX9916R_POINT_BYTES + 2];
     while (failures < kTransportFailures) {
-        if (pin(kIrq + 4) & 1u) {           /* IRQ idles high; falling edge means a report */
+        /* The IRQ pulse is shorter than this poll, so while a finger is down the move
+         * reports are found by their new-data flag instead (only first/last were seen). */
+        const bool polling = tracker.active != 0;
+        if (!polling && (pin(kIrq + 4) & 1u)) {   /* IRQ idles high; falling edge means a report */
             IOSleep(2);
             continue;
         }
@@ -200,6 +203,11 @@ int run(void)
         if (!goodix9916r_checksum_valid(frame, GOODIX9916R_HEADER_BYTES)) {
             ++invalid;                      /* head still being written: retry without clearing */
             IOSleep(1);
+            continue;
+        }
+        if (polling && !(frame[0] & 0x80u)) {     /* no new report yet */
+            failures = 0;
+            IOSleep(3);
             continue;
         }
         const unsigned count = frame[2] & 0x0fu;
