@@ -1,0 +1,24 @@
+diff --git a/bsd/kern/subr_xxx.c b/bsd/kern/subr_xxx.c
+index e62c6a4..7ba10e5 100644
+--- a/bsd/kern/subr_xxx.c
++++ b/bsd/kern/subr_xxx.c
+@@ -71,6 +71,7 @@
+ #include <sys/sysproto.h>
+ 
+ #include <sys/signalvar.h>              /* for psignal() */
++#include <sys/user.h>                   /* MARBLE: uthread->syscall_code */
+ #include <kern/debug.h>
+ 
+ #if DEVELOPMENT || DEBUG
+@@ -180,6 +181,11 @@ nullsys(void)
+ int
+ nosys(__unused struct proc *p, __unused struct nosys_args *args, __unused int32_t *retval)
+ {
++	/* MARBLE: name the unimplemented syscall behind a SIGSYS, at most 64 lines per boot. */
++	static uint32_t marble_nosys_reports;
++	if (marble_nosys_reports++ < 64) { /* racy count is fine for a log cap */
++		printf("MARBLE NOSYS: pid %d code %u\n", proc_getpid(current_proc()), current_uthread()->syscall_code);
++	}
+ 	if (send_sigsys) {
+ 		psignal_uthread(current_thread(), SIGSYS);
+ 	}

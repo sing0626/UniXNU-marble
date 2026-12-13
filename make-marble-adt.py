@@ -109,6 +109,7 @@ def main():
     parser.add_argument('--no-effaceable-storage', action='store_true', help='Describe the custom device without Apple effaceable storage; use the existing development keybag plist')
     parser.add_argument('--boot-framebuffer-display', action='store_true', help='Match the built-in AppleCLCD service to the actual bootloader GOP framebuffer; no physical address in this node')
     parser.add_argument('--synthetic-platform-uuid', action='store_true', help='Supply fixed lab identity inputs for IOPlatformUUID; not an Apple device identity')
+    parser.add_argument('--cpus', type=int, default=1, choices=range(1,9), metavar='N', help='List the first N measured cores (boot core first); N>1 needs post-v4 0008 and --xnu8796-gic')
     parser.add_argument('--iphone-x-ui', action='store_true', help='Select iPhone X userspace UI identity and no-Home-button layout; retain measured F5 hardware nodes')
     parser.add_argument('--hactivate', action='store_true', help='Report a dev-fused, undemoted security status in /chosen so mobileactivationd takes its native Hactivation branch (no activation record, no SEP)')
     parser.add_argument('--ufs-probe-node',action='store_true',
@@ -146,6 +147,16 @@ def main():
         # Local IOKit personality binds MarbleCPU to this marker. Keep the
         # measured CPU compatibility as the fallback; this is a driver match.
         boot_cpu_compatible=b'marble,boot-cpu\0'+boot_cpu_compatible
+    if args.cpus > 1 and not args.xnu8796_gic:
+        parser.error('--cpus > 1 needs --xnu8796-gic (MarbleCPU match)')
+    # Measured DSU numbering: the core is in Aff1, Aff0 is 0 (reset vector and SGI rely on this).
+    core_regs = sorted(struct.unpack('>Q',props['reg'])[0] for path,props in dt.items()
+                       if path.startswith('/cpus/cpu@') and path.count('/')==2)
+    if core_regs[0] != cpu or len(core_regs) < args.cpus or any(r & ~0xff00 for r in core_regs):
+        parser.error('Unexpected marble CPU affinity layout')
+    secondary_cpus=[node(f'cpu{i}',[('state',b'waiting\0'),('device_type',b'cpu\0'),('reg',struct.pack('<I',r)),
+                    ('compatible',b'marble,cpu\0'+dt[f'/cpus/cpu@{r:x}']['compatible']),
+                    ('timebase-frequency',struct.pack('<I',timer))]) for i,r in enumerate(core_regs[1:args.cpus],1)]
     chosen_children=[node('memory-map',[('RAMDisk',bytes(16))] if args.ramdisk else [])]
     if args.allow_unrestricted_fs:
         chosen_children.append(node('asmb',[('lp-sip0',struct.pack('<Q',0x2)),('lp-sip1',struct.pack('<I',0))]))
@@ -170,7 +181,7 @@ def main():
              chosen_children),
         node('cpus',children=[node('cpu0',[('state',b'running\0'),('device_type',b'cpu\0'),
                 ('reg',struct.pack('<I',cpu)),('compatible',boot_cpu_compatible),
-                ('timebase-frequency',struct.pack('<I',timer))])]),
+                ('timebase-frequency',struct.pack('<I',timer))]),*secondary_cpus]),
         node('psci',[('compatible',b'arm,psci-1.0\0'),('method',method)]),
         node('defaults',[('no-effaceable-storage',struct.pack('<I',1))] if args.no_effaceable_storage else []),node('options'),
         node('product',iphone_x_product() if args.iphone_x_ui else
@@ -230,6 +241,7 @@ def main():
     report['xnu8796_gic_binding']=args.xnu8796_gic
     report['gic_node_path']='/arm-io/'+gic_name
     report['gic_redistributor_stride_property_bytes']=4 if args.xnu8796_gic else 8
+    report['cpus']=args.cpus
     report['boot_cpu_driver_match']='marble,boot-cpu' if args.xnu8796_gic else None
     report['development_csr_allow_unrestricted_fs']=args.allow_unrestricted_fs
     report['no_effaceable_storage']=args.no_effaceable_storage

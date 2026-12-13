@@ -1,0 +1,277 @@
+diff --git a/iokit/Kernel/arm/MarbleCPU.cpp b/iokit/Kernel/arm/MarbleCPU.cpp
+index daa3dbe..80f579a 100755
+--- a/iokit/Kernel/arm/MarbleCPU.cpp
++++ b/iokit/Kernel/arm/MarbleCPU.cpp
+@@ -1,7 +1,9 @@
+ /*
+- * Single-CPU bring-up for marble using XNU's legacy IOCPU interface.
++ * CPU bring-up for marble using XNU's legacy IOCPU interface.
+  * The architected timer and SGI1 already enter through pe_fiq/sleh_irq.
+- * Secondary CPU startup and system suspend require separate platform work.
++ * Secondary CPUs (post-v4 0008) start through PSCI CPU_ON only when the ADT
++ * lists them and the cpus=N boot-arg admits them; cpus=1 is the old path.
++ * System suspend and CPU offlining are not implemented.
+  */
+ #include <pexpert/arm64/board_config.h>
+ 
+@@ -11,6 +13,7 @@
+ #include <libkern/c++/OSData.h>
+ #include <libkern/c++/OSNumber.h>
+ #include <arm64/proc_reg.h>
++#include <arm64/marble_smp.h>
+ #include <machine/atomic.h>
+ #include <kern/clock.h>
+ #include <kern/processor.h>
+@@ -19,6 +22,8 @@
+ class MarbleCPU : public IOCPU {
+ 	OSDeclareDefaultStructors(MarbleCPU);
+ 	const OSSymbol *cpuName = NULL;
++	uint32_t physId = 0;
++	bool bootCPU = false;
+ 
+ public:
+ 	bool start(IOService *provider) APPLE_KEXT_OVERRIDE;
+@@ -29,30 +34,56 @@ public:
+ 	void haltCPU(void) APPLE_KEXT_OVERRIDE;
+ 	void signalCPU(IOCPU *target) APPLE_KEXT_OVERRIDE;
+ 	const OSSymbol *getCPUName(void) APPLE_KEXT_OVERRIDE;
++	uint32_t getPhysID(void) const { return physId; }
+ };
+ 
+ OSDefineMetaClassAndStructors(MarbleCPU, IOCPU);
+ 
++static bool gMarbleBootCPUStarted;
++static volatile SInt32 gMarbleCPUsStarted;
++
++static void
++marble_cpu_wait(bool *flag, const char *what, unsigned int cpu)
++{
++	for (unsigned int ms = 0; !os_atomic_load(flag, acquire); ms += 10) {
++		if (ms >= 10000) {
++			panic("MARBLE CPU: cpu %u timed out waiting for %s", cpu, what);
++		}
++		IOSleep(10);
++	}
++}
++
+ bool
+ MarbleCPU::start(IOService *provider)
+ {
+ 	const ml_topology_info_t *topology = ml_get_topology_info();
+-	const ml_topology_cpu_t *cpu = topology->boot_cpu;
+ 	OSNumber *logical = OSDynamicCast(OSNumber, provider->getProperty("logical-cpu-id"));
+ 	OSData *reg = OSDynamicCast(OSData, provider->getProperty("reg"));
+ 
+-	if (logical == NULL || reg == NULL || reg->getLength() != sizeof(uint32_t) ||
+-	    logical->unsigned32BitValue() != cpu->cpu_id ||
+-	    *(const uint32_t *)reg->getBytesNoCopy() != cpu->phys_id) {
++	if (logical == NULL || reg == NULL || reg->getLength() != sizeof(uint32_t)) {
+ 		return false;
+ 	}
+-	if (topology->num_cpus != 1) {
+-		panic("MARBLE CPU: only single-CPU bring-up is supported");
++	/* A node the cpus=N boot-arg left out of the topology is not ours to start. */
++	const ml_topology_cpu_t *cpu = NULL;
++	for (unsigned int i = 0; i < topology->num_cpus; i++) {
++		if (topology->cpus[i].phys_id == *(const uint32_t *)reg->getBytesNoCopy() &&
++		    topology->cpus[i].cpu_id == logical->unsigned32BitValue()) {
++			cpu = &topology->cpus[i];
++		}
++	}
++	if (cpu == NULL) {
++		return false;
++	}
++	bootCPU = (cpu == topology->boot_cpu);
++	physId = cpu->phys_id;
++	if (!bootCPU) {
++		/* IOKit may start the CPU nubs in any order; the boot CPU registers first. */
++		marble_cpu_wait(&gMarbleBootCPUStarted, "the boot CPU", cpu->cpu_id);
+ 	}
+ 	if (!IOCPU::start(provider)) {
+ 		return false;
+ 	}
+-	cpuName = OSSymbol::withCStringNoCopy("marble boot CPU");
++	cpuName = OSSymbol::withCStringNoCopy(bootCPU ? "marble boot CPU" : "marble CPU");
+ 	if (cpuName == NULL) {
+ 		return false;
+ 	}
+@@ -71,26 +102,48 @@ MarbleCPU::start(IOService *provider)
+ 	perfmon_interrupt_handler_func pmi_handler = NULL;
+ 	kern_return_t result = ml_processor_register(&info, &machProcessor, &ipi_handler, &pmi_handler);
+ 	if (result != KERN_SUCCESS) {
+-		panic("MARBLE CPU: ml_processor_register failed: %d", result);
++		panic("MARBLE CPU: ml_processor_register(cpu %u) failed: %d", cpu->cpu_id, result);
+ 	}
+ 	if (pmi_handler != NULL) {
+ 		panic("MARBLE CPU: PMI routing is not implemented");
+ 	}
+ 
+-	/* Re-enter the boot CPU through cpu_machine_init -> PE_cpu_machine_init. */
+-	result = processor_start(machProcessor);
+-	if (result != KERN_SUCCESS || getCPUState() != kIOCPUStateRunning) {
+-		panic("MARBLE CPU: processor_start failed: %d", result);
++	if (bootCPU) {
++		if (topology->num_cpus > 1) {
++			IOLog("MARBLE SMP: PSCI version 0x%x, %u CPUs in topology\n",
++			    marble_psci_version(), topology->num_cpus);
++		}
++		/* Re-enter the boot CPU through cpu_machine_init -> PE_cpu_machine_init. */
++		result = processor_start(machProcessor);
++		if (result != KERN_SUCCESS || getCPUState() != kIOCPUStateRunning) {
++			panic("MARBLE CPU: processor_start failed: %d", result);
++		}
++		cpusRunning();
++		ml_set_max_cpus(topology->max_cpu_id + 1);
++		os_atomic_store(&gMarbleBootCPUStarted, true, release);
++	} else {
++		/* processor_start -> cpu_start -> PE_cpu_start -> startCPU (PSCI CPU_ON). */
++		result = processor_start(machProcessor);
++		if (result != KERN_SUCCESS) {
++			panic("MARBLE CPU: processor_start(cpu %u) failed: %d", cpu->cpu_id, result);
++		}
++		for (unsigned int ms = 0; getCPUState() != kIOCPUStateRunning; ms += 10) {
++			if (ms >= 5000) {
++				panic("MARBLE SMP: cpu %u (mpidr 0x%x) did not come online", cpu->cpu_id, physId);
++			}
++			IOSleep(10);
++		}
++		IOLog("MARBLE SMP: cpu %u (mpidr 0x%x) online\n", cpu->cpu_id, physId);
+ 	}
+-	ml_cpu_init_completed();
+-	cpusRunning();
+ 	registerService();
+-	IOService::publishResource(gIOAllCPUInitializedKey, kOSBooleanTrue);
+ 
+-	/* Announce completion only after registration, startup and SGI validation. */
+-	ml_set_max_cpus(topology->max_cpu_id + 1);
+-	IOLog("MARBLE CPU: boot CPU %u registered, SGI1 verified, initialization complete\n",
+-	    getCPUNumber());
++	/* Announce completion once, after every CPU in the topology is running. */
++	if (OSIncrementAtomic(&gMarbleCPUsStarted) + 1 == (SInt32)topology->num_cpus) {
++		ml_cpu_init_completed();
++		IOService::publishResource(gIOAllCPUInitializedKey, kOSBooleanTrue);
++		IOLog("MARBLE CPU: %u CPU(s) registered, SGI1 verified, initialization complete\n",
++		    topology->num_cpus);
++	}
+ 	return true;
+ }
+ 
+@@ -108,10 +161,20 @@ MarbleCPU::initCPU(bool boot)
+ 		panic("MARBLE CPU: resume is not implemented");
+ 	}
+ 	assert(cpu_number() == (int)getCPUNumber());
+-	assert(ml_get_interrupts_enabled());
+ 	ml_broadcast_cpu_event(CPU_BOOTED, getCPUNumber());
+ 
++	if (!bootCPU) {
++		/*
++		 * Secondary first start runs with interrupts off: this self-SGI stays
++		 * pending and clears SIGPdisabled when slave_main enables interrupts.
++		 */
++		signalCPU(this);
++		setCPUState(kIOCPUStateRunning);
++		return;
++	}
++
+ 	/* A real GIC interrupt clears SIGPdisabled in cpu_signal_handler. */
++	assert(ml_get_interrupts_enabled());
+ 	uint64_t deadline;
+ 	nanoseconds_to_deadline(NSEC_PER_SEC, &deadline);
+ 	signalCPU(this);
+@@ -127,18 +190,17 @@ MarbleCPU::initCPU(bool boot)
+ void
+ MarbleCPU::signalCPU(IOCPU *target)
+ {
+-	/* Only the boot CPU is registered by this driver. */
+-	if (target != this || cpu_number() != (int)getCPUNumber()) {
+-		panic("MARBLE CPU: secondary CPU signalling is not implemented");
++	MarbleCPU *dest = OSDynamicCast(MarbleCPU, target);
++	if (dest == NULL) {
++		panic("MARBLE CPU: signal to a non-marble CPU");
+ 	}
+-	uint64_t mpidr = __builtin_arm_rsr64("MPIDR_EL1");
++	/* marble cores are numbered in Aff1 (DSU); Aff0 picks the bit in the target list. */
++	uint32_t mpidr = dest->getPhysID();
+ 	unsigned int aff0 = mpidr & 0xff;
+ 	if (aff0 >= 16) {
+ 		panic("MARBLE CPU: SGI target requires unsupported range selector");
+ 	}
+-	uint64_t sgi = (((mpidr >> 32) & 0xff) << 48) |
+-	    (((mpidr >> 16) & 0xff) << 32) |
+-	    (((mpidr >> 8) & 0xff) << 16) |
++	uint64_t sgi = (((uint64_t)(mpidr >> 8) & 0xff) << 16) |
+ 	    ((uint64_t)MARBLE_IPI_SGI << 24) | (1ULL << aff0);
+ 	__builtin_arm_dsb(DSB_ISHST);
+ 	__builtin_arm_wsr64("ICC_SGI1R_EL1", sgi);
+@@ -148,7 +210,18 @@ MarbleCPU::signalCPU(IOCPU *target)
+ kern_return_t
+ MarbleCPU::startCPU(vm_offset_t start_paddr __unused, vm_offset_t arg_paddr __unused)
+ {
+-	return KERN_NOT_SUPPORTED;
++	if (bootCPU) {
++		return KERN_NOT_SUPPORTED;
++	}
++	int32_t status = marble_psci_cpu_on(physId);
++	if (status == MARBLE_PSCI_ALREADY_ON) {
++		/* Firmware left this core running somewhere XNU may have reclaimed. */
++		panic("MARBLE SMP: cpu %u (mpidr 0x%x) already on", getCPUNumber(), physId);
++	}
++	if (status != 0) {
++		panic("MARBLE SMP: CPU_ON cpu %u (mpidr 0x%x) failed: %d", getCPUNumber(), physId, status);
++	}
++	return KERN_SUCCESS;
+ }
+ 
+ void
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+index ce6a7f0..7450333 100644
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -44,7 +44,7 @@ const char * gIOKernelConfigTables =
+     "   {"
+     "     'IOClass'         = MarbleCPU;"
+     "     'IOProviderClass' = IOPlatformDevice;"
+-    "     'IONameMatch'     = 'marble,boot-cpu';"
++    "     'IONameMatch'     = ('marble,boot-cpu', 'marble,cpu');"
+     "     'IOProbeScore'    = 10000:32;"
+     "   },"
+     "   {"
+diff --git a/osfmk/arm64/Makefile b/osfmk/arm64/Makefile
+index 9659745..f1a7206 100644
+--- a/osfmk/arm64/Makefile
++++ b/osfmk/arm64/Makefile
+@@ -42,6 +42,7 @@ EXPORT_MD_LIST = \
+ 	proc_reg.h \
+ 	marble_early.h \
+ 	marble_autotest.h \
++	marble_smp.h \
+ 	asm.h \
+ 	tlb.h \
+ 	pal_hibernate.h
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+index 414c4c2..75a13f1 100644
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -143,8 +143,8 @@ LEXT(reset_vector)
+ 	adrp	x19, EXT(ResetHandlerData)@page			// Get address of the reset handler data
+ 	add		x19, x19, EXT(ResetHandlerData)@pageoff
+ 	mrs		x15, MPIDR_EL1						// Load MPIDR to get CPU number
+-#if HAS_CLUSTER
+-	and		x0, x15, #0xFFFF					// CPU number in Affinity0, cluster ID in Affinity1
++#if HAS_CLUSTER || defined(MARBLE)
++	and		x0, x15, #0xFFFF					// CPU number in Affinity0, cluster ID in Affinity1 (marble: core in Aff1)
+ #else
+ 	and		x0, x15, #0xFF						// CPU number is in MPIDR Affinity Level 0
+ #endif
+diff --git a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
+index ff085c6..3ceb5e8 100644
+--- a/osfmk/conf/files.arm64
++++ b/osfmk/conf/files.arm64
+@@ -42,6 +42,7 @@ osfmk/arm/arm_init.c	optional config_pmap_ppl
+ osfmk/arm64/arm_vm_init.c	optional config_pmap_ppl
+ osfmk/arm64/marble_early.c	standard
+ osfmk/arm64/marble_autotest.c	standard
++osfmk/arm64/marble_smp.c	standard
+ osfmk/arm64/arm64_hypercall.c	standard
+ osfmk/arm/io_map.c		standard
+ osfmk/arm64/loose_ends.c	standard

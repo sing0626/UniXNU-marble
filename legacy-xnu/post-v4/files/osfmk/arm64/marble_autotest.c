@@ -19,6 +19,7 @@
 #include <pexpert/pexpert.h>
 #include <kern/misc_protos.h>
 #include <kern/debug.h>
+#include <machine/atomic.h>
 
 static uint32_t enabled, armed;
 static volatile uint32_t *spmi_write, *spmi_observe;
@@ -39,9 +40,17 @@ barrier(void)
 void
 marble_autotest_putc(char c)
 {
-	if ((enabled || !armed) && c != '\r' && loglen < sizeof(logbuf)) {
-		logbuf[loglen++] = c;
+	if (!(enabled || !armed) || c == '\r') {
+		return;
 	}
+	/* Console and kprintf paths hold different locks, so CPUs can race here once SMP is on. */
+	uint32_t i = os_atomic_load(&loglen, relaxed);
+	do {
+		if (i >= sizeof(logbuf)) {
+			return;
+		}
+	} while (!os_atomic_cmpxchgv(&loglen, i, i + 1, &i, relaxed));
+	logbuf[i] = c;
 }
 
 static int

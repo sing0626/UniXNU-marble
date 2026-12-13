@@ -101,6 +101,7 @@ def main():
     parser.add_argument('--autotest-timeout', type=int, default=None, metavar='SECONDS', help='unattended run: console log written to userdata behind the HFS root (tools/read-marble-autotest-log.py), on panic or after SECONDS (0: panic only) set restart reason bootloader and reset (post-v4 0002/0003)')
     parser.add_argument('--ufs-trace', action='store_true', help='print the first 24 UFS transfers (marble_ufs_trace=1, post-v4 patch 0001)')
     parser.add_argument('--wi-softfail', action='store_true', help='CA_CLIENT work interval create failures become ignored intervals (marble_wi_softfail=1, post-v4 patch 0004)')
+    parser.add_argument('--cpus', type=int, default=1, choices=range(1,9), metavar='N', help='start N cores through PSCI (cpus=N boot-arg and N ADT CPU nodes, post-v4 patch 0008); default 1 keeps the single-CPU path')
     parser.add_argument('--wi-priv', action='store_true', help='grant PRIV_WORK_INTERVAL on EPERM to entitled or platform tasks (marble_wi_priv=1, post-v4 patch 0006)')
     parser.add_argument('--sample-ui-stacks', action='store_true', help='Capture three bounded UI process stack samples at 90/150/210 seconds')
     parser.add_argument('--audit-ui-assets', action='store_true', help='Read-only one-shot UI bundle size and CRC audit before launchd')
@@ -152,6 +153,9 @@ def main():
         cmdline += ' marble_wi_softfail=1'
     if args.wi_priv:
         cmdline += ' marble_wi_priv=1'
+    if args.cpus != 1:
+        assert ' cpus=1 ' in cmdline
+        cmdline = cmdline.replace(' cpus=1 ', f' cpus={args.cpus} ')
     if args.sample_ui_stacks:
         if not args.continue_userspace:
             parser.error('--sample-ui-stacks requires --continue-userspace')
@@ -228,6 +232,8 @@ def main():
         raise SystemExit('kernel lacks the post-v4 unattended-test support')
     if args.wi_softfail and b'marble_wi_softfail' not in original:
         parser.error('--wi-softfail needs a kernel with post-v4 patch 0004')
+    if args.cpus != 1 and b'MARBLE SMP: CPU_ON' not in original:
+        parser.error('--cpus needs a kernel with post-v4 patch 0008')
     if args.wi_priv and b'marble_wi_priv' not in original:
         parser.error('--wi-priv needs a kernel with post-v4 patch 0006')
     if args.ufs_trace and b'MARBLE UFSTRACE' not in original:
@@ -299,6 +305,8 @@ def main():
         if not args.continue_userspace:
             parser.error('--hactivate requires --continue-userspace')
         adt_command.append('--hactivate')
+    if args.cpus != 1:
+        adt_command += ['--cpus', str(args.cpus)]
     run(*adt_command)
     adt_bytes = adt.read_bytes()
     owner_identity = None
@@ -418,6 +426,7 @@ args = "{cmdline}"
         "work_interval_softfail": args.wi_softfail,
         "work_interval_priv_fallback": args.wi_priv,
         "hactivate_security_status": args.hactivate,
+        "cpus": args.cpus,
         "autotest_timeout_seconds": args.autotest_timeout,
         "bounded_ui_stack_samples": args.sample_ui_stacks,
         "readonly_ui_asset_audit": args.audit_ui_assets,
