@@ -106,6 +106,7 @@ def main():
     parser.add_argument('--reset-mg-cache', action='store_true', help='Preserve MobileGestalt cache via exclusive rename before launchd; requires writable userspace')
     parser.add_argument('--hid-home-test-seconds', type=int, default=0, help='Opt-in three synthetic Home presses, interval 30..300 seconds; does not implement hardware touch')
     parser.add_argument('--iphone-x-ui', action='store_true', help='Select iPhone X userspace identity and gesture layout, retaining Marble hardware')
+    parser.add_argument('--hactivate', action='store_true', help='Pass --hactivate to the ADT: dev-fused undemoted security status for mobileactivationd Hactivation')
     args = parser.parse_args()
     if args.iphone_x_ui and not args.continue_userspace:
         parser.error('--iphone-x-ui requires --continue-userspace')
@@ -289,6 +290,10 @@ def main():
         adt_command.append('--synthetic-platform-uuid')
     if args.iphone_x_ui:
         adt_command.append('--iphone-x-ui')
+    if args.hactivate:
+        if not args.continue_userspace:
+            parser.error('--hactivate requires --continue-userspace')
+        adt_command.append('--hactivate')
     run(*adt_command)
     adt_bytes = adt.read_bytes()
     owner_identity = None
@@ -406,6 +411,7 @@ args = "{cmdline}"
         "bounded_hfs_ufs_error_trace": args.trace_hfs_errors,
         "ufs_transfer_trace": args.ufs_trace,
         "work_interval_softfail": args.wi_softfail,
+        "hactivate_security_status": args.hactivate,
         "autotest_timeout_seconds": args.autotest_timeout,
         "bounded_ui_stack_samples": args.sample_ui_stacks,
         "readonly_ui_asset_audit": args.audit_ui_assets,

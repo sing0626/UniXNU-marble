@@ -110,6 +110,7 @@ def main():
     parser.add_argument('--boot-framebuffer-display', action='store_true', help='Match the built-in AppleCLCD service to the actual bootloader GOP framebuffer; no physical address in this node')
     parser.add_argument('--synthetic-platform-uuid', action='store_true', help='Supply fixed lab identity inputs for IOPlatformUUID; not an Apple device identity')
     parser.add_argument('--iphone-x-ui', action='store_true', help='Select iPhone X userspace UI identity and no-Home-button layout; retain measured F5 hardware nodes')
+    parser.add_argument('--hactivate', action='store_true', help='Report a dev-fused, undemoted security status in /chosen so mobileactivationd takes its native Hactivation branch (no activation record, no SEP)')
     parser.add_argument('--ufs-probe-node',action='store_true',
                         help='Add the measured marble UFS host registers to ADT for an explicitly read-only XNU probe')
     args = parser.parse_args()
@@ -160,7 +161,12 @@ def main():
                        # Physical DRAM address envelope, not installed RAM or allocator extent.
                        # Only DarwinBoot's independently allocated window enters boot_args.memorySize.
                        ('dram-base',struct.pack('<Q',low)),('dram-size',struct.pack('<Q',high-low)),
-                       *([('display-scale',struct.pack('<I',3))] if args.boot_framebuffer_display else []),*nvram()],
+                       *([('display-scale',struct.pack('<I',3))] if args.boot_framebuffer_display else []),
+                       # MobileGestalt CertificateProductionStatus/EffectiveProductionStatusAp 0, CertificateSecurityMode/
+                       # EffectiveSecurityModeSEP 1: values FoXLinne/UniXNU_marble (scripts/make-marble-adt.py) and ios-sweet use.
+                       *([('certificate-production-status',struct.pack('<I',0)),('effective-production-status-ap',struct.pack('<I',0)),
+                          ('certificate-security-mode',struct.pack('<I',1)),('effective-security-mode-sep',struct.pack('<I',1))]
+                         if args.hactivate else []),*nvram()],
              chosen_children),
         node('cpus',children=[node('cpu0',[('state',b'running\0'),('device_type',b'cpu\0'),
                 ('reg',struct.pack('<I',cpu)),('compatible',boot_cpu_compatible),
@@ -230,6 +236,7 @@ def main():
     report['crypto_hash_method']='sha2-384'
     report['synthetic_platform_uuid_inputs']=({'unique-chip-id':'0x4d4152424c450001','chip-id':'0x8015','apple_device_identity':False} if args.synthetic_platform_uuid else None)
     report['boot_framebuffer_display']=args.boot_framebuffer_display
+    report['hactivate_security_status']=args.hactivate
     if args.boot_framebuffer_display:
         report['display_binding']={'path':'/arm-io/disp0','compatible':'marble,display',
             'logical_canvas':[1125,2436],'display_scale':3,
