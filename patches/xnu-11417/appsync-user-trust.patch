@@ -18,40 +18,6 @@
  
  kern_return_t
  check_trust_cache_runtime_for_uuid(
---- a/bsd/kern/ubc_subr.c
-+++ b/bsd/kern/ubc_subr.c
-@@ -44,6 +44,8 @@
- #include <sys/mount_internal.h>
- #include <sys/vnode_internal.h>
- #include <sys/ubc_internal.h>
-+#include <sys/trust_caches.h>
-+#include <pexpert/pexpert.h>
- #include <sys/ucred.h>
- #include <sys/proc_internal.h>
- #include <sys/kauth.h>
-@@ -4814,6 +4816,22 @@
- 	tmp_blob.csb_ro_addr = blob_ro;
- 	tmp_blob.csb_vnode = vp;
- 
-+	/* Register installed or staged user code before AMFI queries the cache.
-+	 * cs_blob_init_validated has checked the signature structure and computed
-+	 * this CDHash. VM still verifies executable page hashes when they fault. */
-+	uint32_t appsync_enabled = 0;
-+	PE_parse_boot_argn("appsync", &appsync_enabled, sizeof(appsync_enabled));
-+	if (appsync_enabled == 1) {
-+		int path_length = MAXPATHLEN;
-+		char *path = kalloc_data(MAXPATHLEN, Z_WAITOK);
-+		if (!path) { error = ENOMEM; goto out; }
-+		errno_t path_error = vn_getpath(vp, path, &path_length);
-+		kern_return_t trusted = path_error ? KERN_FAILURE :
-+		    appsync_trust_user_code(path, tmp_blob.csb_cdhash, cs_hash_type(tmp_blob.csb_hashtype));
-+		kfree_data(path, MAXPATHLEN);
-+		if (!path_error && trusted != KERN_SUCCESS) { error = EACCES; goto out; }
-+	}
-+
- 	/* AMFI needs to see the current blob state at the RO address */
- 	zalloc_ro_update_elem(ZONE_ID_CS_BLOB, blob_ro, &tmp_blob);
- 
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
 @@ -114,6 +114,7 @@
