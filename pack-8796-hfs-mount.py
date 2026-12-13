@@ -103,6 +103,7 @@ def main():
     parser.add_argument('--wi-softfail', action='store_true', help='CA_CLIENT work interval create failures become ignored intervals (marble_wi_softfail=1, post-v4 patch 0004)')
     parser.add_argument('--cpus', type=int, default=1, choices=range(1,9), metavar='N', help='start N cores through PSCI (cpus=N boot-arg and N ADT CPU nodes, post-v4 patch 0008); default 1 keeps the single-CPU path')
     parser.add_argument('--smp-late', action='store_true', help='start secondary cores only once the userdata autotest log is writable, flushing it before CPU_ON (marble_smp_late=1, post-v4 patch 0009); needs --cpus > 1')
+    parser.add_argument('--cpufreq', type=int, choices=(1, 2), help='EPSS CPU frequency domains (marble_cpufreq=N, post-v4 patch 0010): 1 logs each domain table and current MHz, 2 also requests the top non-boost entry')
     parser.add_argument('--wi-priv', action='store_true', help='grant PRIV_WORK_INTERVAL on EPERM to entitled or platform tasks (marble_wi_priv=1, post-v4 patch 0006)')
     parser.add_argument('--sample-ui-stacks', action='store_true', help='Capture three bounded UI process stack samples at 90/150/210 seconds')
     parser.add_argument('--audit-ui-assets', action='store_true', help='Read-only one-shot UI bundle size and CRC audit before launchd')
@@ -154,6 +155,8 @@ def main():
         cmdline += ' marble_wi_softfail=1'
     if args.wi_priv:
         cmdline += ' marble_wi_priv=1'
+    if args.cpufreq:
+        cmdline += f' marble_cpufreq={args.cpufreq}'
     if args.smp_late:
         if args.cpus == 1:
             parser.error('--smp-late needs --cpus > 1')
@@ -241,6 +244,8 @@ def main():
         parser.error('--cpus needs a kernel with post-v4 patch 0008')
     if args.smp_late and b'marble_smp_late' not in original:
         parser.error('--smp-late needs a kernel with post-v4 patch 0009')
+    if args.cpufreq and b'marble_cpufreq' not in original:
+        parser.error('--cpufreq needs a kernel with post-v4 patch 0010')
     if args.wi_priv and b'marble_wi_priv' not in original:
         parser.error('--wi-priv needs a kernel with post-v4 patch 0006')
     if args.ufs_trace and b'MARBLE UFSTRACE' not in original:
@@ -435,6 +440,7 @@ args = "{cmdline}"
         "hactivate_security_status": args.hactivate,
         "cpus": args.cpus,
         "smp_late": args.smp_late,
+        "cpufreq": args.cpufreq or 0,
         "autotest_timeout_seconds": args.autotest_timeout,
         "bounded_ui_stack_samples": args.sample_ui_stacks,
         "readonly_ui_asset_audit": args.audit_ui_assets,

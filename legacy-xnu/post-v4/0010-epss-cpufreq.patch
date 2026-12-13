@@ -1,0 +1,12 @@
+diff --git a/iokit/Kernel/arm/MarbleCPU.cpp b/iokit/Kernel/arm/MarbleCPU.cpp
+index 19674ee..02ff74b 100755
+--- a/iokit/Kernel/arm/MarbleCPU.cpp
++++ b/iokit/Kernel/arm/MarbleCPU.cpp
+@@ -162,6 +162,7 @@ MarbleCPU::start(IOService *provider)
+ 		cpusRunning();
+ 		ml_set_max_cpus(topology->max_cpu_id + 1);
+ 		os_atomic_store(&gMarbleBootCPUStarted, true, release);
++		marble_cpufreq_init();   /* post-v4 0010: no-op unless marble_cpufreq is set */
+ 	} else {
+ 		uint32_t late = 0;
+ 		if (PE_parse_boot_argn("marble_smp_late", &late, sizeof(late)) && late) {
