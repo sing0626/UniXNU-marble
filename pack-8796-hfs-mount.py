@@ -89,6 +89,7 @@ def main():
     parser.add_argument('--touch-clock-probe', action='store_true', help='Temporarily enable only the S4 clock vote, read controller info, then restore; no touch-controller transaction')
     parser.add_argument('--touch-prereq-probe', action='store_true', help='Read-only SMMU, GPI context/status and TLMM prerequisite snapshot; no DMA or register writes')
     parser.add_argument('--touch-stage', type=int, help='with --touch-reader: stop the reader before step N+1 (1 TLMM map, 2 GPIO20/21, 3 RPMh power, 4 version read, 5 IC info/polling)')
+    parser.add_argument('--irqstat', action='store_true', help='with --autotest-timeout: log per-CPU timer/IPI interrupt counts and timer deadlines every 10 s (marble_irqstat=1, post-v4 0014)')
     parser.add_argument('--touch-rt', action='store_true', help='with --touch-reader: run the reader thread under a real-time policy (marbletouch_rt=1); logs per-contact poll timing either way')
     parser.add_argument('--touch-reader', action='store_true', help='Start the default-off GPIO Goodix reader (marbletouch=1): RPMh touch rails, reset, version/IC-info reads, report polling into MarbleHIDTouch')
     parser.add_argument('--firmware', type=Path, help='Pinned marble SILICIUM_UEFI.fd input')
@@ -232,6 +233,10 @@ def main():
         parser.error('--touch-reader requires the GPIO touch reader in the kernel')
     if args.touch_stage is not None and (not args.touch_reader or b'marbletouch_stage' not in original):
         parser.error('--touch-stage needs --touch-reader and a kernel with marbletouch_stage')
+    if args.irqstat and (args.autotest_timeout is None or b'marble_irqstat' not in original):
+        parser.error('--irqstat needs --autotest-timeout and a kernel with marble_irqstat')
+    if args.irqstat:
+        cmdline += ' marble_irqstat=1'
     if args.touch_rt and (not args.touch_reader or b'marbletouch_rt' not in original):
         parser.error('--touch-rt needs --touch-reader and a kernel with marbletouch_rt')
     if args.quiet_gui_console and any(symbol not in original for symbol in
@@ -437,6 +442,7 @@ args = "{cmdline}"
         "physical_touch_driver_enabled": args.touch_reader,
         "touch_stage": args.touch_stage,
         "touch_rt": args.touch_rt,
+        "irqstat": args.irqstat,
         "crypto_hash_method": "sha2-384",
         "synthetic_platform_uuid_enabled": args.synthetic_platform_uuid,
         "bounded_hfs_ufs_error_trace": args.trace_hfs_errors,

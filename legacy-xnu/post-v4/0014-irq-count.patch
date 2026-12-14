@@ -1,0 +1,33 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -33,6 +33,9 @@
+ #include <arm/thread.h>
+ #include <arm/rtclock.h>
+ #include <arm/machine_cpu.h>
++#if defined(MARBLE)
++#include <arm64/marble_smp.h>
++#endif
+ #include <arm/trap.h> /* for IS_ARM_GDB_TRAP() et al */
+ #include <arm64/proc_reg.h>
+ #include <arm64/machine_machdep.h>
+@@ -1868,6 +1871,9 @@
+ 		return; /* spurious */
+ 	}
+ 	if (intid == marble_vtimer_intid) {
++		if ((unsigned int)cdp->cpu_number < MARBLE_IRQSTAT_CPUS) {
++			marble_irq_count[cdp->cpu_number][0]++;
++		}
+ 		sleh_interrupt_handler_prologue(state, DBG_INTR_TYPE_TIMER);
+ 		cdp->cpu_decrementer = -1; /* Large */
+ 		INTERRUPT_MASKED_DEBUG_START(rtclock_intr, DBG_INTR_TYPE_TIMER);
+@@ -1875,6 +1881,9 @@
+ 		INTERRUPT_MASKED_DEBUG_END();
+ 		__builtin_arm_wsr64("ICC_EOIR1_EL1", iar);
+ 	} else if (intid < 16) {
++		if ((unsigned int)cdp->cpu_number < MARBLE_IRQSTAT_CPUS) {
++			marble_irq_count[cdp->cpu_number][1]++;
++		}
+ 		sleh_interrupt_handler_prologue(state, DBG_INTR_TYPE_IPI);
+ 		/* Ack before handling so an IPI raised meanwhile is not lost */
+ 		__builtin_arm_wsr64("ICC_EOIR1_EL1", iar);

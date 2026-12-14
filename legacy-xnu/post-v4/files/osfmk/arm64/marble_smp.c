@@ -20,7 +20,31 @@
 #include <arm/pmap.h>
 #include <kern/misc_protos.h>
 #include <kern/clock.h>
+#include <arm/rtclock.h>
+#include <mach/mach_time.h>
 #include <pexpert/pexpert.h>
+
+uint32_t marble_irq_count[MARBLE_IRQSTAT_CPUS][2];
+
+/* A deadline far in the past on an idle CPU means its timer interrupt did not arrive. */
+void
+marble_irqstat_log(void)
+{
+	const uint64_t now = mach_absolute_time();
+	for (unsigned int i = 0; i < MARBLE_IRQSTAT_CPUS && i < ml_get_cpu_count(); i++) {
+		cpu_data_t *cdp = cpu_datap((int)i);
+		if (cdp == NULL) {
+			continue;
+		}
+		const uint64_t pop = cdp->rtcPop;
+		uint64_t ns = 0;
+		if (pop != EndOfAllTime) {
+			absolutetime_to_nanoseconds(pop >= now ? pop - now : now - pop, &ns);
+		}
+		printf("MARBLE IRQSTAT: cpu %u timer %u ipi %u next %s%llu ms\n", i, marble_irq_count[i][0], marble_irq_count[i][1],
+		    pop == EndOfAllTime ? "none " : (pop >= now ? "+" : "-"), ns / 1000000ULL);
+	}
+}
 
 static uint64_t
 marble_smc(uint64_t fn, uint64_t a1, uint64_t a2, uint64_t a3)

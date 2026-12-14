@@ -40,6 +40,11 @@ int32_t marble_psci_affinity_info(uint64_t mpidr);
 int marble_autotest_sync(void);
 /* marble_cpufreq boot-arg: 1 logs the EPSS CPU frequency domains, 2 also requests their top entry (post-v4 0010). */
 void marble_cpufreq_init(void);
+/* post-v4 0014: timer and IPI interrupt counts per CPU, counted in sleh_irq. marble_irqstat=1 logs them
+ * every 10 s (autotest flush) with each CPU's next programmed timer deadline relative to now. */
+#define MARBLE_IRQSTAT_CPUS 8
+extern uint32_t marble_irq_count[MARBLE_IRQSTAT_CPUS][2];
+void marble_irqstat_log(void);
 __END_DECLS
 
 #endif /* _ARM64_MARBLE_SMP_H_ */

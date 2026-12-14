@@ -22,7 +22,7 @@
 #include <kern/debug.h>
 #include <machine/atomic.h>
 
-static uint32_t enabled, armed;
+static uint32_t enabled, armed, irqstat;
 static volatile uint32_t *spmi_write, *spmi_observe;
 static uint32_t reason = MARBLE_REASON_BOOTLOADER;
 static thread_call_t flush_call;
@@ -208,6 +208,10 @@ flush_fired(thread_call_param_t a, thread_call_param_t b)
 	uint64_t deadline;
 	(void)a;
 	(void)b;
+	static uint32_t flushes;
+	if (irqstat && ++flushes % 5 == 0) {
+		marble_irqstat_log();
+	}
 	if (marble_autotest_flush_hook) {
 		marble_autotest_flush_hook(logbuf, loglen, MARBLE_FLUSH_PERIODIC);
 	}
@@ -227,6 +231,7 @@ marble_autotest_init(void)
 		return;
 	}
 	enabled = 1;
+	PE_parse_boot_argn("marble_irqstat", &irqstat, sizeof(irqstat));
 	uint32_t r = 0;
 	if (PE_parse_boot_argn("marbleautotest_reason", &r, sizeof(r)) &&
 	    (r == MARBLE_REASON_RECOVERY || r == MARBLE_REASON_BOOTLOADER)) {
