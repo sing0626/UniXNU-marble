@@ -13,7 +13,9 @@
 #include <pexpert/arm64/board_config.h>
 #if defined(ARM64_BOARD_CONFIG_MARBLE)
 #include <IOKit/IOLib.h>
+#include <kern/clock.h>
 #include <kern/thread.h>
+#include <mach/thread_policy.h>
 #include <libkern/OSAtomic.h>
 #include <pexpert/pexpert.h>
 
@@ -31,6 +33,7 @@ extern "C" vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
 extern "C" void marble_hid_touch(int finger, int down, int x, int y);
 extern "C" void marble_touch_start(void);
 extern "C" kern_return_t thread_terminate(thread_t);
+extern "C" kern_return_t thread_policy_set(thread_t, thread_policy_flavor_t, thread_policy_t, mach_msg_type_number_t);
 
 namespace {
 /* Cape TLMM base 0x0f000000 + 0x100000 + GPIO16 * 0x1000; window covers GPIO16..21. */
@@ -188,13 +191,32 @@ int run(void)
     }
     IOLog("MARBLE TOUCH: IC info length=%u report=%#x; polling GPIO21\n", (unsigned)length, events);
 
+    unsigned rt = 0;
+    if (PE_parse_boot_argn("marbletouch_rt", &rt, sizeof(rt)) && rt == 1) {
+        /* Opt-in test: keep the reader running while the UI saturates the CPUs. */
+        uint64_t ms;
+        nanoseconds_to_absolutetime(1000000ull, &ms);
+        thread_time_constraint_policy_data_t policy = { 0, (uint32_t)(2 * ms), (uint32_t)(5 * ms), TRUE };
+        IOLog("MARBLE TOUCH: real-time policy kr=%d\n", thread_policy_set(current_thread(), THREAD_TIME_CONSTRAINT_POLICY,
+            (thread_policy_t)&policy, THREAD_TIME_CONSTRAINT_POLICY_COUNT));
+    }
+
     marble_goodix_tracker tracker = {};
     unsigned failures = 0, frames = 0, invalid = 0;
+    /* Per contact: polls and reports while a finger is down and the longest gap between polls. */
+    uint64_t contact_start = 0, last_poll = 0, max_gap = 0;
+    unsigned polls = 0, reports = 0;
     uint8_t frame[GOODIX9916R_HEADER_BYTES + GOODIX9916R_MAX_CONTACTS * GOODIX9916R_POINT_BYTES + 2];
     while (failures < kTransportFailures) {
         /* The IRQ pulse is shorter than this poll, so while a finger is down the move
          * reports are found by their new-data flag instead (only first/last were seen). */
         const bool polling = tracker.active != 0;
+        const uint64_t now = mach_absolute_time();
+        if (polling) {
+            ++polls;
+            if (now - last_poll > max_gap) max_gap = now - last_poll;
+        }
+        last_poll = now;
         if (!polling && (pin(kIrq + 4) & 1u)) {   /* IRQ idles high; falling edge means a report */
             IOSleep(2);
             continue;
@@ -224,7 +246,21 @@ int run(void)
         const goodix9916r_status status = goodix9916r_decode_report(frame, used, &report);
         if (status == GOODIX9916R_OK) {
             if (frames++ < 8) IOLog("MARBLE TOUCH: report contacts=%u\n", report.touch_count);
+            const bool was_active = tracker.active != 0;
             marble_goodix_tracker_apply(&tracker, &report, hid_sink, NULL);
+            if (!was_active && tracker.active) {
+                contact_start = now;
+                polls = reports = 0;
+                max_gap = 0;
+            }
+            ++reports;
+            if (was_active && !tracker.active) {
+                uint64_t total, gap;
+                absolutetime_to_nanoseconds(now - contact_start, &total);
+                absolutetime_to_nanoseconds(max_gap, &gap);
+                IOLog("MARBLE TOUCH: contact ms=%llu polls=%u reports=%u max_gap_ms=%llu\n",
+                    total / 1000000ull, polls, reports, gap / 1000000ull);
+            }
         } else if (status != GOODIX9916R_NOT_TOUCH_EVENT && invalid++ < 8) {
             IOLog("MARBLE TOUCH: report rejected status=%d\n", (int)status);
         }
