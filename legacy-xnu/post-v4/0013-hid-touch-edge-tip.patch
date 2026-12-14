@@ -1,0 +1,32 @@
+diff --git a/iokit/Kernel/arm/hid/MarbleHID.cpp b/iokit/Kernel/arm/hid/MarbleHID.cpp
+--- a/iokit/Kernel/arm/hid/MarbleHID.cpp
++++ b/iokit/Kernel/arm/hid/MarbleHID.cpp
+@@ -363,6 +363,7 @@
+ 	IOFixed fX[MARBLE_TOUCH_FINGERS];
+ 	IOFixed fY[MARBLE_TOUCH_FINGERS];
+ 	uint32_t fMoves[MARBLE_TOUCH_FINGERS];	/* position updates since down, logged at up */
++	bool fEdge[MARBLE_TOUCH_FINGERS];	/* contact began within 48 px of a screen edge */
+ };
+ OSDefineMetaClassAndStructors(MarbleHIDTouch, IOHIDEventService);
+ 
+@@ -455,6 +456,10 @@
+ 		IOLockUnlock(fLock);
+ 		return;
+ 	}
++	if (!was && down) {
++		/* SpringBoard's home and switcher gestures only start from contacts flagged as coming from an edge. */
++		fEdge[finger] = x < 48 || x > 1079 - 48 || y < 48 || y > 2399 - 48;
++	}
+ 
+ 	collection = IOHIDEvent::digitizerEvent(now, 0, kIOHIDDigitizerTransducerTypeHand, false, 0, 0, 0);
+ 	if (!collection) {
+@@ -488,6 +493,9 @@
+ 				mask |= kIOHIDDigitizerEventIdentity;
+ 			}
+ 		}
++		if (fEdge[i]) {
++			mask |= kIOHIDDigitizerEventFromEdgeTip;	/* on every event of the contact, lift included */
++		}
+ 		child->setIntegerValue(kIOHIDEventFieldDigitizerIndex, i);
+ 		child->setIntegerValue(kIOHIDEventFieldDigitizerIdentity, i + 2);
+ 		child->setIntegerValue(kIOHIDEventFieldDigitizerTouch, d);
