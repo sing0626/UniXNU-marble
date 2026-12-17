@@ -1,5 +1,9 @@
 # Status — 2026-10-27
 
+> **Discontinued: iOS 16.7.16 / 20H392.** The source and test history remain
+> available for reference, but this target is no longer maintained.
+> Active iOS 18 work is tracked in [UniXNU-marble-ios18](https://github.com/sing0626/UniXNU-marble-ios18).
+
 Source publication now includes the v4 XNU snapshot, touch prototypes, lab tools, metadata exporters and installer source. It is not a complete/reproducible ROM release; see BUILDING.md and legacy-xnu/SOURCE-REVIEW.md.
 
 - Original experimental XNU 8796 kernel: real iOS 16.7.16 Hello observed again in the 2026-10-26 rollback recording; clean display, no physical touch, setup incomplete.

@@ -1,5 +1,9 @@
 # UniXNU-marble
 
+> **Discontinued: iOS 16.7.16 / 20H392.** The source and test history remain
+> available for reference, but this target is no longer maintained.
+> Active iOS 18 work is tracked in [UniXNU-marble-ios18](https://github.com/sing0626/UniXNU-marble-ios18).
+
 Experimental community source port for **POCO F5 / Redmi Note 12 Turbo (`marble`, SM7475-AB)**, targeting **iPhone iOS 16.7.16 / 20H392**, using XNU 8796.
 
 **Source is now published. This is a development source collection, not a supported ROM or a verified one-command build.** It is separate from the current official UniXNU format-2 migration and is not an official supported-device registration.
