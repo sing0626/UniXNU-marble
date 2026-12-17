@@ -28,3 +28,10 @@
 新内核通过 Fastboot 临时启动。本轮 USB 证据记录设备枚举、内核日志和复位结果。用户态到达桌面后按需截图。
 
 `scripts/capture_ios18_resident.py --log-only --kernel KERNEL --output DIR` 通过 RootStage 读内核消息缓冲尾部和 panic 文本，输出一份 `kernel.log`。`scripts/root_control.py reboot-bootloader` 由驻留固件复位到 Fastboot。
+
+## 蜂窝基带阶段记录（2026-12-18）
+
+- **已观察到**：Marble 的本地 iOS 18.7.11 实验候选 v83 能进入用户空间；内核侧枚举到 46 个调制解调器服务，`CommCenter` 能打开 `AppleBaseband` 接口。这只验证了部分通信路径，不代表蜂窝功能可用。
+- **当前卡点**：v82 和 v83 的实机记录均显示 `output did not return done`；v83 仍报告 `BBNotAnswering`。现有记录未观察到固件传输开始，提前退出的具体原因尚未确认。
+- **验收边界**：SIM 入网、通话、短信、VoLTE 和移动数据均未验证。v83 是本地诊断候选，不是本分支可复现的构建或公开镜像。
+- **下一步**：先离线比对两轮记录，定位更新程序最早失败的位置及返回码；没有可区分原因的新证据前，不重复刷新镜像。原始记录、固件与设备备份仅保留在本地。
